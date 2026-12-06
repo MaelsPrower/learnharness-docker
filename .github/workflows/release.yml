@@ -49,11 +49,15 @@ jobs:
           gh run download "$CANDIDATE_RUN" -R "$REPOSITORY" -n candidate-digest
           IMAGE="ghcr.io/${REPOSITORY,,}"
           DIGEST=$(cat candidate-digest.txt)
-          [[ "$DIGEST" =~ ^${IMAGE}@sha256:[a-f0-9]{64}$ ]]
-          if docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
+          [[ "$DIGEST" == "$IMAGE"@sha256:* ]]
+          HASH="${DIGEST#"$IMAGE"@sha256:}"
+          [[ "$HASH" =~ ^[a-f0-9]{64}$ ]]
+          if docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null 2>inspect.err; then
             echo 'Release tag exists; refusing overwrite' >&2
             exit 1
           fi
+          ERROR=$(cat inspect.err)
+          [[ "$ERROR" == *'not found'* || "$ERROR" == *'manifest unknown'* ]] || { cat inspect.err >&2; exit 1; }
           docker buildx imagetools create --tag "$IMAGE:$VERSION" "$DIGEST"
           docker buildx imagetools create --tag "$IMAGE:latest" "$DIGEST"
           printf 'Promoted %s to %s and latest\n' "$DIGEST" "$VERSION" >> "$GITHUB_STEP_SUMMARY"
