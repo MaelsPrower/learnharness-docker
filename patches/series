@@ -1,2 +1,3 @@
 # Ordered patches against the exact config/upstream.json commit.
 0001-searxng-search.patch
+0002-managed-server-policy.patch
