@@ -1,57 +1,40 @@
-FROM node:26-bookworm-slim AS build
-
-ENV NEXT_TELEMETRY_DISABLED=1
-ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    git python3 make g++ ca-certificates \
+# The manifest pins the multi-platform index; release builds select linux/amd64.
+FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS build
+ENV NEXT_TELEMETRY_DISABLED=1 ELECTRON_SKIP_BINARY_DOWNLOAD=1
+RUN apt-get update && apt-get install -y --no-install-recommends git python3 make g++ ca-certificates \
     && rm -rf /var/lib/apt/lists/*
+WORKDIR /distribution
+COPY UPSTREAM_VERSION ./
+COPY config/upstream.json config/upstream.json
+COPY patches/ patches/
+COPY scripts/prepare-source.mjs scripts/prepare-source.mjs
+RUN node scripts/prepare-source.mjs /source
+WORKDIR /source
+RUN npm ci && npm run plugins:setup
+RUN npm run build \
+    && node scripts/smoke-provider-runtime.mjs \
+    && node scripts/build-server.mjs
 
-ARG LH_VERSION=v0.8.0
-
+FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS runtime
+ARG SOURCE_REVISION=unknown
+LABEL org.opencontainers.image.title="LearnHarness Server Edition" \
+      org.opencontainers.image.source="https://github.com/MaelsPrower/learnharness-docker" \
+      org.opencontainers.image.revision=$SOURCE_REVISION \
+      org.opencontainers.image.version="0.8.0-rcs-dev" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.learnharness.upstream.revision="0aecb368fd47d4ad679949664c581cff74f9cce2"
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 LH_DATA_DIR=/data/learning \
+    LH_AUTH_FILE=/data/auth.json HOSTNAME=0.0.0.0 PORT=3000 CHROME_PATH=/usr/bin/chromium
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates chromium fonts-dejavu-core fonts-liberation \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /data/learning && chown -R node:node /data
 WORKDIR /app
-
-RUN git clone \
-    --depth 1 \
-    --branch "${LH_VERSION}" \
-    https://github.com/amosblomqvist/learnharness.git .
-
-RUN npm ci
-RUN npm run plugins:setup
-
-RUN printf '\nDefault language for all learner-facing content is Russian. Teach, ask questions, explain and provide feedback in Russian unless the learner explicitly requests another language.\n' \
-    >> src/agent/prompts/shared/10-voice.md
-
-RUN npm run build
-
-FROM node:26-bookworm-slim
-
-ENV NODE_ENV=production
-ENV NEXT_TELEMETRY_DISABLED=1
-ENV LH_DATA_DIR=/data/learning
-ENV LH_AUTH_FILE=/data/auth.json
-ENV PORT=3000
-
-WORKDIR /app
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates \
-    chromium \
-    fonts-dejavu-core \
-    fonts-liberation \
-    && rm -rf /var/lib/apt/lists/*
-
-ENV CHROME_PATH=/usr/bin/chromium
-
-COPY --from=build --chown=node:node /app /app
-
-RUN mkdir -p /data/learning \
-    && chown -R node:node /data
-
+COPY --from=build --chown=node:node /source/.next/standalone/ ./
+COPY --from=build /source/LICENSE /usr/share/doc/learnharness/LICENSE
 USER node
-
 VOLUME ["/data"]
-
 EXPOSE 3000
-
-CMD ["npm", "start", "--", "-H", "0.0.0.0"]
+# Liveness is independent of model/search availability. Deployment readiness is separate.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:3000/api/settings',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+CMD ["node", "server.js"]
