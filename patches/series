@@ -13,3 +13,4 @@
 0012-enforce-plugin-allowlist.patch
 0013-vision-slot-validation-test.patch
 0014-plugin-websocket-security.patch
+0015-managed-external-service-boundaries.patch
