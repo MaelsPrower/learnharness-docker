@@ -1,0 +1,21 @@
+diff --git a/scripts/smoke-server.mjs b/scripts/smoke-server.mjs
+index 3b974f7..7b561f5 100644
+--- a/scripts/smoke-server.mjs
++++ b/scripts/smoke-server.mjs
+@@ -25,6 +25,7 @@
+  * way, same day).
+  */
+ import { spawn } from "node:child_process";
++import { pathToFileURL } from "node:url";
+ import { probeEnv, verifyDemoRuntime } from "./smoke-demo-runtime.mjs";
+ import { verifyProviderRuntime } from "./smoke-provider-runtime.mjs";
+ import { createPluginSmokeFixture, verifyPluginServer } from "./smoke-plugin-runtime.mjs";
+@@ -114,7 +115,7 @@ async function main() {
+ 		fs.writeFileSync(guard, `import {registerHooks} from 'node:module'; import {realpathSync} from 'node:fs'; import path from 'node:path'; import {fileURLToPath} from 'node:url';
+ const roots = ${JSON.stringify([standalone, path.join(home, "data", "plugins")])}.map(p=>realpathSync(p));
+ registerHooks({resolve(specifier,context,next){ const result=next(specifier,context); if(result.url.startsWith('file:')) { const file=realpathSync(fileURLToPath(result.url)); if(!roots.some(root=>file===root || file.startsWith(root+path.sep))) throw new Error('Import escaped standalone/plugin payload: '+file); } return result; }});`);
+-		imports.push("--import", guard);
++		imports.push("--import", pathToFileURL(guard).href);
+ 	}
+ 
+ 	const tail = []; // rolling log tail for failure diagnosis

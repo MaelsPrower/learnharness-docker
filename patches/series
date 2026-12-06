@@ -3,3 +3,5 @@
 0002-managed-server-policy.patch
 0003-optional-vision.patch
 0004-learning-language.patch
+0005-server-response-boundaries.patch
+0006-portable-server-smoke.patch
