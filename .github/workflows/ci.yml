@@ -1,0 +1,41 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '26.14.0'
+      - run: node --test tests/*.test.mjs
+      - run: node scripts/prepare-source.mjs .build/upstream
+      - run: npm ci
+        working-directory: .build/upstream
+      - run: npm run plugins:setup
+        working-directory: .build/upstream
+      - run: npm test
+        working-directory: .build/upstream
+      - run: npm run typecheck
+        working-directory: .build/upstream
+      - run: npm run lint
+        working-directory: .build/upstream
+      - run: npm run build
+        working-directory: .build/upstream
+      - run: node scripts/smoke-provider-runtime.mjs
+        working-directory: .build/upstream
+      - run: node scripts/build-server.mjs
+        working-directory: .build/upstream
+      - run: node scripts/smoke-server.mjs --isolated --browser
+        working-directory: .build/upstream

@@ -1,0 +1,20 @@
+name: Upstream report
+on:
+  schedule:
+    - cron: '30 3 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Report only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          PINNED=$(cat UPSTREAM_VERSION)
+          LATEST=$(gh api repos/amosblomqvist/learnharness/releases/latest --jq .tag_name)
+          printf 'Pinned: `%s`. Latest stable: `%s`.\n\nUpdates require compatibility review.\n' "$PINNED" "$LATEST" >> "$GITHUB_STEP_SUMMARY"
