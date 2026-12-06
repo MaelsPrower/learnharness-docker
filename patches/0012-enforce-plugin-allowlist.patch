@@ -1,0 +1,81 @@
+diff --git a/src/server/managed-policy.ts b/src/server/managed-policy.ts
+index c785459..a29aab1 100644
+--- a/src/server/managed-policy.ts
++++ b/src/server/managed-policy.ts
+@@ -1,5 +1,9 @@
+ import { managedMode } from "../core/server-edition.ts";
+ 
++export function managedPluginAllowed(id: string, env: Record<string, string | undefined> = process.env): boolean {
++	return !managedMode(env) || (env.LH_PLUGIN_ALLOWLIST ?? "").split(",").map(value => value.trim()).includes(id);
++}
++
+ /** Additional policy, never a replacement for Host/Origin/authentication checks. */
+ export function managedRequestRefusal(request: Request, env: Record<string, string | undefined> = process.env): string | undefined {
+ 	if (!managedMode(env)) return;
+diff --git a/src/server/plugin-host.ts b/src/server/plugin-host.ts
+index 2995c5c..4c20a1a 100644
+--- a/src/server/plugin-host.ts
++++ b/src/server/plugin-host.ts
+@@ -1,4 +1,5 @@
+ import * as fs from "node:fs";
++import { managedPluginAllowed } from "./managed-policy.ts";
+ import * as path from "node:path";
+ import { createHash, randomUUID } from "node:crypto";
+ import { createRequire } from "node:module";
+@@ -484,8 +485,7 @@ export function createPluginHost(deps: PluginHostDependencies) {
+ 			const root = path.join(/* turbopackIgnore: true */ origin === "core" ? core!.directory : directory, id);
+ 			let candidate: Package;
+ 			try {
+-				if (process.env.LH_MANAGED_CONFIG !== undefined && process.env.LH_MANAGED_CONFIG !== "false" &&
+-					!(process.env.LH_PLUGIN_ALLOWLIST ?? "").split(",").map(value => value.trim()).includes(id)) {
++				if (!managedPluginAllowed(id)) {
+ 					throw new Error("Плагин не разрешён административной политикой");
+ 				}
+ 				if (failed(id)) throw new Error(`Plugin startup failed: ${installationErrors[id]}`);
+@@ -839,6 +839,7 @@ export function createPluginHost(deps: PluginHostDependencies) {
+ 			return enqueue(async () => {
+ 				assertOpen(); await initializeInternal();
+ 				if (!PLUGIN_ID_PATTERN.test(id) || typeof enabled !== "boolean") throw new PluginHostError(400, "Invalid plugin enable request");
++				if (enabled && !managedPluginAllowed(id)) throw new PluginHostError(403, "Плагин не разрешён административной политикой");
+ 				const pkg = get(id);
+ 				if (enabled && pkg.info.origin === "community" && (!communityEnabled || pkg.retiring)) throw new PluginHostError(409, pkg.retiring ? "A previous plugin activation is still stopping." : "Community plugins are off.");
+ 				if (enabled && pkg.info.restartRequired) throw new PluginHostError(409, pkg.restart ?? "Restart required before enabling this build");
+diff --git a/tests/plugin-host.test.ts b/tests/plugin-host.test.ts
+index edc4b7f..82b5dab 100644
+--- a/tests/plugin-host.test.ts
++++ b/tests/plugin-host.test.ts
+@@ -47,6 +47,34 @@ function fixture(t: TestContext) {
+ }
+ const status = (expected: number) => (e: unknown) => isPluginHostError(e) && e.status === expected;
+ 
++test("managed allowlist blocks previously enabled backend code before evaluation and admits an explicitly reviewed package", async t => {
++	const previousMode = process.env.LH_MANAGED_CONFIG;
++	const previousAllowlist = process.env.LH_PLUGIN_ALLOWLIST;
++	process.env.LH_MANAGED_CONFIG = "true";
++	process.env.LH_PLUGIN_ALLOWLIST = "";
++	t.after(() => {
++		if (previousMode === undefined) delete process.env.LH_MANAGED_CONFIG; else process.env.LH_MANAGED_CONFIG = previousMode;
++		if (previousAllowlist === undefined) delete process.env.LH_PLUGIN_ALLOWLIST; else process.env.LH_PLUGIN_ALLOWLIST = previousAllowlist;
++	});
++	const f = fixture(t);
++	const marker = path.join(f.root, "evaluated.txt");
++	f.plugin("example", {}, `require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'synthetic'); exports.activate = () => {};`);
++	fs.writeFileSync(path.join(f.root, "plugins-state.json"), JSON.stringify({ version: 1, enabled: { example: true }, communityEnabled: true }));
++	await f.host.initialize();
++	assert.equal(fs.existsSync(marker), false);
++	assert.equal(f.servicesCreated(), 0);
++	assert.match(f.host.list()[0]!.error!, /административной политикой/);
++	await assert.rejects(f.host.setEnabled("example", true));
++	assert.equal(fs.existsSync(marker), false);
++	await f.host.dispose();
++	process.env.LH_PLUGIN_ALLOWLIST = "example";
++	const reviewed = createPluginHost(f.deps);
++	t.after(() => reviewed.dispose());
++	await reviewed.initialize();
++	assert.equal(reviewed.list()[0]!.status, "active");
++	assert.equal(fs.readFileSync(marker, "utf8"), "synthetic");
++});
++
+ test("host error brand is process-stable, shape-checked and rejects arbitrary numeric status", () => {
+ 	assert.equal(isPluginHostError(new PluginHostError(404, "missing")), true);
+ 	class OtherModuleHostError extends Error {

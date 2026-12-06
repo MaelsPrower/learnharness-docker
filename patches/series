@@ -5,3 +5,11 @@
 0004-learning-language.patch
 0005-server-response-boundaries.patch
 0006-portable-server-smoke.patch
+0007-managed-restart-idempotency.patch
+0008-capability-regression-contracts.patch
+0009-security-lockfile.patch
+0010-source-code-link.patch
+0011-document-text-only-learning.patch
+0012-enforce-plugin-allowlist.patch
+0013-vision-slot-validation-test.patch
+0014-plugin-websocket-security.patch

@@ -1,0 +1,78 @@
+diff --git a/components/settings/model-menu.tsx b/components/settings/model-menu.tsx
+index 037ee6a..d5a8709 100644
+--- a/components/settings/model-menu.tsx
++++ b/components/settings/model-menu.tsx
+@@ -55,14 +55,10 @@ export function ModelMenuList({
+ 	onPick: (entry: ModelCatalogEntry) => void;
+ 	/** Quiet footer note under the list (context-specific). */
+ 	footer?: string;
+-	/** Vision slot: only image-capable models are selectable — plus every
+-	 *  custom-endpoint model, whose capability the endpoint may not report.
+-	 *  Image-capable ones float to the top. */
++	/** Vision slot accepts only models reporting image input. */
+ 	vision?: boolean;
+ }) {
+-	// Vision slot: built-ins must report image input; custom-endpoint models
+-	// stay selectable (the endpoint may not report a modality). Image-capable
+-	// ones float to the top of the list.
++	// Custom endpoints obey the same capability boundary as built-ins.
+ 	const visionItems = vision
+ 		? models?.filter((m) => m.input.includes("image"))
+ 		: models;
+diff --git a/docs/custom-providers.md b/docs/custom-providers.md
+index a9956cc..ae9449f 100644
+--- a/docs/custom-providers.md
++++ b/docs/custom-providers.md
+@@ -8,7 +8,7 @@ LearnHarness supports **one custom OpenAI-compatible endpoint with multiple mode
+ 2. Enter the complete API base URL, such as `http://localhost:11434/v1`. LearnHarness **does not append `/v1`**. HTTP/HTTPS and private-network addresses are supported; embedded credentials, query strings, fragments, and discovery redirects are rejected.
+ 3. Choose **Keyless** or **API key**. Keyless ignores saved/environment custom keys. API key uses `CUSTOM_OPENAI_API_KEY`; a real environment value overrides a saved value, and the editor identifies environment ownership.
+ 4. Optionally enter model IDs, separated by commas or whitespace, for servers without working model discovery.
+-5. Click **Connect**, then select Strong, Cheap, and Vision models.
++5. Click **Connect**, then select Strong and Cheap. Vision is optional for text learning.
+ 
+ A key is bound to the canonical endpoint URL and authentication mode. Changing the URL requires a new effective key or explicit consent to reuse it; it is never silently forwarded. Clearing the API key input keeps API key mode selected: leave it blank to keep the authorized effective key, or explicitly select Keyless to connect without a key. Use this editor—not generic key management—to change custom credentials.
+ 
+@@ -32,9 +32,9 @@ Reasoning support declares a capability; it does not enable execution. The norma
+ 
+ ## Images
+ 
+-All custom models are Vision-selectable; reported image-capable models appear first. Choose a backend that actually understands images.
++Only models reporting image input are Vision-selectable. Text-only learning requires Strong and Cheap; visual-maker and visual PDF jobs require an image-capable model for their role. Text extraction/search of PDFs remains available independently.
+ 
+-Every custom-engine image-bearing request attempts delivery even when discovery omitted image support. This includes file reads, PDF pages, and visual previews. A request-local model allowance lets Pi encode images without changing the catalog's capability claims. Text-only servers may reject them; errors surface without silent text-only fallback. Payload delivery tests do not establish real-model image quality.
++Image-bearing requests, including saved image history, are refused before provider dispatch when the receiving model does not report image support. No text-only fallback or model substitution occurs. Adding an image-capable model restores the corresponding features; old snapshots remain viewable. Payload delivery tests do not establish real-model image quality.
+ 
+ ## Editing, credentials, and recovery
+ 
+diff --git a/docs/getting-started.md b/docs/getting-started.md
+index 8447a7a..e035c55 100644
+--- a/docs/getting-started.md
++++ b/docs/getting-started.md
+@@ -11,7 +11,7 @@ Open **Settings → Providers** and configure a connection:
+ - **[Claude Code](claude-code.md):** use a separately installed and authenticated CLI. Its own configuration controls routing and billing; this is not a subscription-only guarantee.
+ - **[Custom endpoint](custom-providers.md):** connect one OpenAI-compatible server, including a local model server. LearnHarness does not install or download models.
+ 
+-Choose **Strong**, **Cheap**, and **Vision** models in Settings. There are no factory model selections. New sessions start with Strong; background roles use their assigned slots or role overrides. A model selected inside an existing session belongs to that session and does not change background-role choices.
++Choose **Strong** and **Cheap** models in Settings. **Vision** is optional for text learning and can be added later for image-based tools. There are no factory model selections. New sessions start with Strong; background roles use their assigned slots or role overrides. A model selected inside an existing session belongs to that session and does not change background-role choices.
+ 
+ Optional web search supports Tavily, Brave, Exa, Firecrawl, and hosted Ollama search; configure a key for the engine you want to use. Research can still fetch known URLs without a search key. Dictation has its own service key below.
+ 
+diff --git a/src/core/settings.ts b/src/core/settings.ts
+index 6c96687..ca537cc 100644
+--- a/src/core/settings.ts
++++ b/src/core/settings.ts
+@@ -313,11 +313,9 @@ export function customProviderUsable(
+ 	return Boolean(cp?.baseUrl);
+ }
+ 
+-/** First-run gate (model-slots wave, owner 2026-09-20): the app refuses
+- *  to start chats until the user has actively picked all three slots —
+- *  there ARE no defaults for 33 providers; a configured app is one whose
+- *  models section carries a model in every slot. Thinking levels stay
+- *  optional (absent = the resolved tier's budget). */
++/** Text-learning readiness requires Strong and Cheap. Vision is optional;
++ * its tools are gated independently by the receiving role's capabilities.
++ * Thinking levels remain optional and no factory model pins exist. */
+ export function slotsConfigured(models: ModelsSettings | undefined): boolean {
+ 	return Boolean(models?.strong?.model && models?.cheap?.model);
+ }
