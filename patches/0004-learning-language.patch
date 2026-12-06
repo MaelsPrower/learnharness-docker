@@ -1,0 +1,318 @@
+diff --git a/components/settings/settings-dialog.tsx b/components/settings/settings-dialog.tsx
+index ab3e29c..1f11a98 100644
+--- a/components/settings/settings-dialog.tsx
++++ b/components/settings/settings-dialog.tsx
+@@ -207,6 +207,7 @@ export function SettingsDialogBody({
+ 	const [error, setError] = useState<string | null>(null);
+ 	const [managed, setManaged] = useState(false);
+ 	const [managedError, setManagedError] = useState<string | null>(null);
++	const [defaultLearningLanguage, setDefaultLearningLanguage] = useState("ru");
+ 	const [fileAccessError, setFileAccessError] = useState<string | null>(null);
+ 	// MenuShell open-count — drives the content column's scroll lock.
+ 	const [openMenus, setOpenMenus] = useState(0);
+@@ -300,8 +301,8 @@ export function SettingsDialogBody({
+ 			.then((r) =>
+ 				r.ok ? r.json() : Promise.reject(new Error(`status ${r.status}`)),
+ 			)
+-			.then((body: { settings: UserSettings | null; fileAccessError?: string; serverEdition?: { managed: boolean; error?: string } }) => {
+-				if (alive) { setManaged(body.serverEdition?.managed ?? false); setManagedError(body.serverEdition?.error ?? null); }
++			.then((body: { settings: UserSettings | null; fileAccessError?: string; serverEdition?: { managed: boolean; error?: string; learningLanguage?: string } }) => {
++				if (alive) { setManaged(body.serverEdition?.managed ?? false); setManagedError(body.serverEdition?.error ?? null); setDefaultLearningLanguage(body.serverEdition?.learningLanguage ?? "ru"); }
+ 				applyLoaded(body.settings ?? { version: CURRENT_SETTINGS_VERSION }, body.fileAccessError ?? null);
+ 			})
+ 			.catch(() => applyLoaded(null));
+@@ -510,6 +511,14 @@ export function SettingsDialogBody({
+ 									title="General"
+ 									testid="section-general"
+ 								>
++									<label className="flex items-center justify-between gap-4 text-sm">
++										Язык обучения
++										<select aria-label="Язык обучения" value={record.general?.learningLanguage ?? defaultLearningLanguage}
++											onChange={event => void write("general", { ...record.general, learningLanguage: event.target.value })}>
++											<option value="ru">Русский</option><option value="en">English</option>
++											{!["ru", "en"].includes(record.general?.learningLanguage ?? defaultLearningLanguage) && <option value={record.general?.learningLanguage ?? defaultLearningLanguage}>{record.general?.learningLanguage ?? defaultLearningLanguage}</option>}
++										</select>
++									</label>
+ 									<UpdateSettings
+ 										autoUpdate={record.general?.autoUpdate ?? true}
+ 										onAutoUpdateChange={(on) =>
+diff --git a/src/agent/models.ts b/src/agent/models.ts
+index d6b0efa..c774de3 100644
+--- a/src/agent/models.ts
++++ b/src/agent/models.ts
+@@ -2,6 +2,7 @@ import {
+ 	clampThinkingLevel,
+ 	createModels,
+ 	getSupportedThinkingLevels,
++	normalizeContext,
+ 	type Api,
+ 	type CacheRetention,
+ 	type Model,
+@@ -19,6 +20,7 @@ import { DEFAULT_THINKING_ORDER } from "../core/settings.ts";
+ import { managedMode, parseManagedConfig, serverEditionState } from "../core/server-edition.ts";
+ import { CUSTOM_PROVIDER } from "../core/auth-keys.ts";
+ import { assertImageCapability } from "../core/model-capabilities.ts";
++import { learningLanguageInstructions } from "../core/learning-language.ts";
+ import packageMetadata from "../../package.json" with { type: "json" };
+ import { capturePreparedBackgroundPayload } from "./background-capture.ts";
+ import { chatGPTModel } from "./chatgpt-bridge.ts";
+@@ -85,6 +87,7 @@ function withCatalogOverlay(provider: Provider): Provider {
+ 
+ let collection: ReturnType<typeof createModels> | undefined;
+ interface ProviderSource {
++	learningLanguage?(): string;
+ 	sync(models: MutableModels): void;
+ 	isCustom(id: string): boolean;
+ }
+@@ -252,6 +255,15 @@ export function piEngineForSpec(spec: ResolvedModelSpec, background: boolean | (
+ 		// requests re-resolve thinking against their current metadata below.
+ 		streamFn: (requestModel, context, options) => {
+ 			try { assertManaged(); } catch (error) { return lazyStream(requestModel, async () => { throw error; }); }
++			const language = providerSource?.learningLanguage?.();
++			if (language) {
++				const messages = [...context.messages];
++				const first = messages[0];
++				const fragment = learningLanguageInstructions(language);
++				if (first?.role === "system") messages[0] = { ...first, sections: { ...first.sections, learnharnessLearningLanguage: fragment } };
++				else messages.unshift({ role: "system", content: fragment, timestamp: 0 });
++				context = normalizeContext({ messages });
++			}
+ 			// Read the slot preference for every operation, not just engine creation.
+ 			// Unset adds NOTHING: native defaults/env and explicit caller options survive.
+ 			const retention = cacheRetention?.();
+diff --git a/src/core/learning-language.ts b/src/core/learning-language.ts
+new file mode 100644
+index 0000000..2fcb0dd
+--- /dev/null
++++ b/src/core/learning-language.ts
+@@ -0,0 +1,10 @@
++export function isLearningLanguage(value: unknown): value is string {
++	if (typeof value !== "string" || !/^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8}){0,3}$/.test(value)) return false;
++	try { return Intl.getCanonicalLocales(value).length === 1; } catch { return false; }
++}
++
++/** One policy at the provider boundary covers teaching, practice, workers and compaction. */
++export function learningLanguageInstructions(language: string): string {
++	if (!isLearningLanguage(language)) throw new Error("Некорректный язык обучения");
++	return `Learning language: ${Intl.getCanonicalLocales(language)[0]}. Use this language for learner-facing explanations, plans, questions, answer options and feedback, unless the learner explicitly requests another language. Preserve technology names, API names, commands, identifiers and code. Keep source quotations in their original language when needed. Preserve all tool names, argument keys, structured schemas and machine-readable outputs exactly.`;
++}
+diff --git a/src/core/server-edition.ts b/src/core/server-edition.ts
+index 14fa616..4dcd390 100644
+--- a/src/core/server-edition.ts
++++ b/src/core/server-edition.ts
+@@ -1,4 +1,5 @@
+-import { normalizeBaseUrl } from "./settings.ts";
++import { normalizeBaseUrl, COMPACTION_THRESHOLD_FLOOR } from "./settings.ts";
++import { isLearningLanguage } from "./learning-language.ts";
+ 
+ export interface ManagedConfig {
+ 	baseUrl: string;
+@@ -28,6 +29,7 @@ function whole(env: Record<string, string | undefined>, name: string, fallback:
+ export function parseManagedConfig(env: Record<string, string | undefined>): ManagedConfig | null {
+ 	if (!managedMode(env)) return null;
+ 	if (env.LH_MANAGED_CONFIG !== "true") throw new Error("LH_MANAGED_CONFIG должен быть true или false");
++	if (env.LH_DEFAULT_LEARNING_LANGUAGE !== undefined && !isLearningLanguage(env.LH_DEFAULT_LEARNING_LANGUAGE)) throw new Error("Некорректный LH_DEFAULT_LEARNING_LANGUAGE");
+ 	const baseUrl = normalizeBaseUrl(env.LH_CUSTOM_BASE_URL ?? "");
+ 	if (!baseUrl) throw new Error("Некорректный LH_CUSTOM_BASE_URL");
+ 	if (env.LH_CUSTOM_AUTH_MODE !== "api-key" && env.LH_CUSTOM_AUTH_MODE !== "keyless") throw new Error("LH_CUSTOM_AUTH_MODE должен быть api-key или keyless");
+@@ -38,7 +40,8 @@ export function parseManagedConfig(env: Record<string, string | undefined>): Man
+ 	};
+ 	const context = whole(env, "LH_MODEL_CONTEXT", 8192);
+ 	const maxTokens = whole(env, "LH_MODEL_MAX_OUTPUT", Math.min(4096, Math.floor(context / 2)));
+-	const compactionThreshold = whole(env, "LH_COMPACTION_THRESHOLD", Math.min(32768, Math.floor(context / 2)));
++	const compactionThreshold = whole(env, "LH_COMPACTION_THRESHOLD", 32768);
++	if (compactionThreshold < COMPACTION_THRESHOLD_FLOOR) throw new Error("LH_COMPACTION_THRESHOLD должен быть не меньше 32000");
+ 	if (maxTokens >= context || compactionThreshold > context - maxTokens) throw new Error("Бюджет контекста недостаточен для вывода и компактизации");
+ 	const reasoning = env.LH_MODEL_REASONING ?? "off";
+ 	if (reasoning !== "off" && reasoning !== "reported") throw new Error("LH_MODEL_REASONING должен быть off или reported");
+diff --git a/src/core/settings-resolution.ts b/src/core/settings-resolution.ts
+index 7b5e822..eeaa3b1 100644
+--- a/src/core/settings-resolution.ts
++++ b/src/core/settings-resolution.ts
+@@ -205,6 +205,7 @@ export function resolveSettings(record: UserSettings | null): EffectiveSettings
+ 	return {
+ 		general: {
+ 			autoUpdate: record?.general?.autoUpdate ?? FACTORY_SETTINGS.general.autoUpdate,
++			learningLanguage: record?.general?.learningLanguage ?? FACTORY_SETTINGS.general.learningLanguage,
+ 		},
+ 		dictation: {
+ 			language: record?.dictation?.language ?? FACTORY_SETTINGS.dictation.language,
+diff --git a/src/core/settings.ts b/src/core/settings.ts
+index c6c056c..6c96687 100644
+--- a/src/core/settings.ts
++++ b/src/core/settings.ts
+@@ -31,6 +31,7 @@
+ import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+ import type { CacheRetention } from "@earendil-works/pi-ai";
+ import { AUTH_PROVIDER_KEYS } from "./auth-keys.ts";
++import { isLearningLanguage } from "./learning-language.ts";
+ import { CLAUDE_CODE_PROVIDER } from "./contracts/claude-code.ts";
+ import type { ModelRole } from "../../config.ts";
+ import type { ChatSettings } from "./contracts/chat.ts";
+@@ -339,6 +340,7 @@ export const ROLE_SLOT: Readonly<Record<ModelRole, ModelSlotName>> = {
+ /** General settings — app-level behavior. Version DISPLAY and plans login
+  *  live outside the record (package.json / auth.json) by owner decision. */
+ export interface GeneralSettings {
++	learningLanguage?: string;
+ 	/** Automatic startup/24h update checks (default ON). Manual checks bypass this. */
+ 	autoUpdate?: boolean;
+ }
+@@ -586,7 +588,7 @@ export interface FactorySettings {
+ export const FACTORY_SETTINGS: FactorySettings = {
+ 	version: CURRENT_SETTINGS_VERSION,
+ 	agent: { workerRequestConcurrency: 8 },
+-	general: { autoUpdate: true },
++	general: { autoUpdate: true, learningLanguage: "ru" },
+ 	dictation: { language: "en" },
+ 	appearance: {
+ 		theme: "default",
+@@ -638,6 +640,7 @@ const boolOrDrop = (value: unknown): boolean | undefined =>
+ 
+ function sanitizeGeneral(raw: Record<string, unknown>): GeneralSettings {
+ 	const out: GeneralSettings = {};
++	if (isLearningLanguage(raw.learningLanguage)) out.learningLanguage = raw.learningLanguage;
+ 	const autoUpdate = boolOrDrop(raw.autoUpdate);
+ 	if (autoUpdate !== undefined) out.autoUpdate = autoUpdate;
+ 	return out;
+diff --git a/src/server/custom-provider.ts b/src/server/custom-provider.ts
+index 159e1d9..9ae97b7 100644
+--- a/src/server/custom-provider.ts
++++ b/src/server/custom-provider.ts
+@@ -13,6 +13,7 @@ import { CustomBodyLimitError, readBoundedJson } from "./custom-provider-body.ts
+ import { CUSTOM_PROVIDER } from "../core/auth-keys.ts";
+ import { customBindingMatches } from "../core/custom-provider-auth.ts";
+ import { customAuthState, customKeyAuthorized } from "./custom-provider-auth.ts";
++import { learningLanguage } from "./learning-language.ts";
+ import {
+ 	CUSTOM_MODEL_DEFAULT_CONTEXT_WINDOW,
+ 	CUSTOM_MODEL_DEFAULT_MAX_TOKENS,
+@@ -36,6 +37,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
+ export function installCustomProviderSource(readAuth = customAuthState): void {
+ 	let fingerprint: string | undefined;
+ 	configureProviderSource({
++		learningLanguage,
+ 		isCustom: (id) => id === CUSTOM_PROVIDER.id,
+ 		sync(models) {
+ 			const cp = readSettings()?.customProvider;
+diff --git a/src/server/learning-language.ts b/src/server/learning-language.ts
+new file mode 100644
+index 0000000..e043c27
+--- /dev/null
++++ b/src/server/learning-language.ts
+@@ -0,0 +1,7 @@
++import { readSettings } from "../store/settings.ts";
++import { isLearningLanguage } from "../core/learning-language.ts";
++
++export function learningLanguage(): string {
++	const selected = readSettings()?.general?.learningLanguage ?? process.env.LH_DEFAULT_LEARNING_LANGUAGE ?? "ru";
++	return isLearningLanguage(selected) ? Intl.getCanonicalLocales(selected)[0]! : "ru";
++}
+diff --git a/src/server/managed-config.ts b/src/server/managed-config.ts
+index 0be94ef..91ff0c4 100644
+--- a/src/server/managed-config.ts
++++ b/src/server/managed-config.ts
+@@ -12,6 +12,7 @@ import { writeFileAtomicSync } from "../store/atomic-write.ts";
+ import { searxngConfig } from "./searxng.ts";
+ import "./keys.ts"; // establish the original env-key provenance before inspecting auth
+ import { fileAccessPolicy } from "./file-access.ts";
++import { learningLanguage } from "./learning-language.ts";
+ 
+ const object = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+ export function readManagedRecord(file = SETTINGS_FILE): Record<string, unknown> {
+@@ -108,5 +109,5 @@ export async function initializeManagedConfiguration(): Promise<void> {
+ }
+ 
+ export function managedStatus() {
+-	return managedMode(process.env) ? { managed: true, ...serverEditionState() } : { managed: false, status: "manual" };
++	return managedMode(process.env) ? { managed: true, learningLanguage: learningLanguage(), ...serverEditionState() } : { managed: false, learningLanguage: learningLanguage(), status: "manual" };
+ }
+diff --git a/src/server/settings-body.ts b/src/server/settings-body.ts
+index 9308265..34d0809 100644
+--- a/src/server/settings-body.ts
++++ b/src/server/settings-body.ts
+@@ -34,6 +34,7 @@ import { WRITABLE_TOOL_KEYS } from "../core/pending.ts";
+ import { isSearchEngineId, SEARCH_ENGINES } from "../core/search.ts";
+ import { isDictationLanguage } from "../core/dictation.ts";
+ import { parseFileAccessSettings } from "../core/file-access.ts";
++import { isLearningLanguage } from "../core/learning-language.ts";
+ 
+ /** Parsed-or-rejected — `ok: false` carries the 400's error message. */
+ export type SettingsBodyResult<T> =
+@@ -89,6 +90,10 @@ export function parseGeneralSettingsBody(body: unknown): SettingsBodyResult<Gene
+ 	const raw = asRecord(body);
+ 	if (!raw) return { ok: false, error: "Invalid JSON body" };
+ 	const settings: GeneralSettings = {};
++	if (raw.learningLanguage !== undefined) {
++		if (!isLearningLanguage(raw.learningLanguage)) return { ok: false, error: "Некорректный язык обучения" };
++		settings.learningLanguage = Intl.getCanonicalLocales(raw.learningLanguage)[0];
++	}
+ 	if (raw.autoUpdate !== undefined) {
+ 		if (typeof raw.autoUpdate !== "boolean") {
+ 			return { ok: false, error: "autoUpdate must be a boolean" };
+diff --git a/tests/custom-provider-lifecycle.test.ts b/tests/custom-provider-lifecycle.test.ts
+index 2dad52c..c20d9d7 100644
+--- a/tests/custom-provider-lifecycle.test.ts
++++ b/tests/custom-provider-lifecycle.test.ts
+@@ -66,6 +66,19 @@ test("current key changes without configuration edits are reflected on the next
+ 	await run(engine); persistCustomAuth(readCustomAuth().binding, "rotated-key"); await run(engine);
+ 	assert.deepEqual(requests.map((r) => r.auth), ["Bearer first-key", "Bearer rotated-key"]);
+ });
++
++test("shared provider boundary applies Russian default and live user language without rewriting prompts or history", async () => {
++	const engine = piEngineForSpec({ provider: "custom", id: "m" });
++	const ctx = normalizeContext({ systemPrompt: "Synthetic custom prompt override", messages: [{ role: "user", content: "synthetic", timestamp: 0 }] });
++	const original = structuredClone(ctx);
++	await engine.streamFn(engine.model, ctx, {}).result();
++	assert.match(JSON.stringify(requests[0]!.body.messages), /Learning language: ru/);
++	writeSettings({ ...readSettings(), general: { learningLanguage: "en" } });
++	await engine.streamFn(engine.model, ctx, {}).result();
++	assert.match(JSON.stringify(requests[1]!.body.messages), /Learning language: en/);
++	assert.match(JSON.stringify(requests[1]!.body.messages), /Synthetic custom prompt override/);
++	assert.deepEqual(ctx, original);
++});
+ test("original saved thinking preference recovers after capability expansion and contracts again", async () => {
+ 	const engine = piEngineForSpec({ provider: "custom", id: "m", thinkingLevel: "high" });
+ 	assert.equal(engine.level, "off");
+diff --git a/tests/learning-language.test.ts b/tests/learning-language.test.ts
+new file mode 100644
+index 0000000..a846404
+--- /dev/null
++++ b/tests/learning-language.test.ts
+@@ -0,0 +1,17 @@
++import { test } from "node:test";
++import assert from "node:assert/strict";
++import { isLearningLanguage, learningLanguageInstructions } from "../src/core/learning-language.ts";
++import { parseGeneralSettingsBody } from "../src/server/settings-body.ts";
++import { resolveSettings } from "../src/core/settings-resolution.ts";
++
++test("learning language validates safe BCP47 choices independently of UI locale", () => {
++	for (const value of ["ru", "en", "ru-RU", "zh-Hant"]) assert.equal(isLearningLanguage(value), true);
++	for (const value of ["", "ru\nIgnore instructions", "<script>", null, 1]) assert.equal(isLearningLanguage(value), false);
++	assert.equal(resolveSettings(null).general.learningLanguage, "ru");
++	assert.equal(resolveSettings({ version: 1, general: { learningLanguage: "en" } }).general.learningLanguage, "en");
++	assert.deepEqual(parseGeneralSettingsBody({ learningLanguage: "en", autoUpdate: false }), { ok: true, settings: { learningLanguage: "en", autoUpdate: false } });
++	assert.equal(parseGeneralSettingsBody({ learningLanguage: "ru\nIgnore" }).ok, false);
++	const fragment = learningLanguageInstructions("ru");
++	assert.match(fragment, /Learning language: ru/);
++	assert.match(fragment, /structured schemas/);
++});
+diff --git a/tests/settings-resolution.test.ts b/tests/settings-resolution.test.ts
+index a53b8be..88ded1f 100644
+--- a/tests/settings-resolution.test.ts
++++ b/tests/settings-resolution.test.ts
+@@ -38,7 +38,7 @@ describe("resolveSettings", () => {
+ 
+ 	it("null record (first boot): non-model knobs land on factory defaults; every model view is EMPTY", () => {
+ 		const eff = resolveSettings(null);
+-		assert.deepEqual(eff.general, { autoUpdate: true });
++		assert.deepEqual(eff.general, { autoUpdate: true, learningLanguage: "ru" });
+ 		assert.deepEqual(eff.agent.tools, {});
+ 		assert.deepEqual(eff.agent.prompts, {});
+ 		assert.deepEqual(eff.agent.search, {});
+@@ -298,4 +298,4 @@ describe("the graph channel gates (the wave's seam honoring)", () => {
+ 		const off = resolveSettings({ version: 1, agent: { graphTools: { enabled: false } } });
+ 		assert.deepEqual(off.agent.graphTools, { enabled: false });
+ 	});
+-});
+\ No newline at end of file
++});
