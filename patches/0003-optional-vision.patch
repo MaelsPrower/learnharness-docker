@@ -1,0 +1,492 @@
+diff --git a/components/settings/model-menu.tsx b/components/settings/model-menu.tsx
+index 35db3be..037ee6a 100644
+--- a/components/settings/model-menu.tsx
++++ b/components/settings/model-menu.tsx
+@@ -21,7 +21,7 @@
+ 
+ import { useEffect, useRef, useState } from "react";
+ import type { ModelCatalogEntry } from "@/src/core";
+-import { CLAUDE_CODE_PROVIDER, CUSTOM_PROVIDER, fuzzyScore, subscriptionLabel } from "@/src/core";
++import { CLAUDE_CODE_PROVIDER, fuzzyScore, subscriptionLabel } from "@/src/core";
+ import { formatTokens } from "@/components/usage-format";
+ import { SearchMenuList } from "./search-menu-list";
+ 
+@@ -64,7 +64,7 @@ export function ModelMenuList({
+ 	// stay selectable (the endpoint may not report a modality). Image-capable
+ 	// ones float to the top of the list.
+ 	const visionItems = vision
+-		? models?.filter((m) => m.input.includes("image") || m.provider === CUSTOM_PROVIDER.id)
++		? models?.filter((m) => m.input.includes("image"))
+ 		: models;
+ 	return (
+ 		<>
+diff --git a/components/setup-cta.tsx b/components/setup-cta.tsx
+index 347dd9f..c7e8dff 100644
+--- a/components/setup-cta.tsx
++++ b/components/setup-cta.tsx
+@@ -16,7 +16,7 @@
+  */
+ 
+ import { useEffect, useState } from "react";
+-import { CUSTOM_PROVIDER, MODEL_SLOTS, type AuthKeyStatus, type ModelCatalogResponse } from "@/src/core";
++import { CUSTOM_PROVIDER, type AuthKeyStatus, type ModelCatalogResponse } from "@/src/core";
+ import { classifyKeys, type ProviderKeyInfo } from "@/components/settings/keys-section";
+ import { useModelCatalog } from "@/components/model-catalog";
+ 
+@@ -40,7 +40,7 @@ export function hasProviderKey(
+ 
+ /** Completeness is saved identity, not current provider availability. */
+ export function savedSlotsConfigured(slots: ModelCatalogResponse["slots"] | undefined): boolean {
+-	return MODEL_SLOTS.every((slot) => !!slots?.[slot]?.model);
++	return Boolean(slots?.strong?.model && slots?.cheap?.model);
+ }
+ 
+ /** Keep the last known completeness during connection invalidation, but
+diff --git a/components/setup-dialog.tsx b/components/setup-dialog.tsx
+index f8cf18e..249aa1f 100644
+--- a/components/setup-dialog.tsx
++++ b/components/setup-dialog.tsx
+@@ -61,7 +61,7 @@ import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+ const SLOT_META: Record<ModelSlotName, { label: string; roster: string }> = {
+ 	strong: { label: "Strong", roster: "Prober, teacher" },
+ 	cheap: { label: "Cheap", roster: "Researcher, demo builder, extractor, auditor" },
+-	vision: { label: "Vision", roster: "Visual maker + PDF reader" },
++	vision: { label: "Vision (optional)", roster: "Visual maker + PDF reader" },
+ };
+ const SLOT_ORDER: readonly ModelSlotName[] = ["strong", "cheap", "vision"];
+ 
+@@ -359,7 +359,7 @@ function OpenSetupDialog({ onClose, onDone }: SetupDialogProps) {
+ 	// closing an already-configured setup. No saved model/thinking writes.
+ 	if (closeAfterConnection) return null;
+ 
+-	const allPicked = SLOT_ORDER.every((s) => picked[s]);
++	const allPicked = Boolean(picked.strong && picked.cheap);
+ 
+ 	/** Stage 1's save: PUT the pasted key, dispatch the keys signal, and
+ 	 *  CLEAN the local key field. The fresh catalog decides whether to
+@@ -392,6 +392,7 @@ function OpenSetupDialog({ onClose, onDone }: SetupDialogProps) {
+ 		setError(null);
+ 		const models: ModelsSettings = {};
+ 		for (const slot of SLOT_ORDER) {
++			if (!picked[slot]) continue;
+ 			const level = levels[slot];
+ 			models[slot] = {
+ 				// Advanced controls stay out of setup; never erase their saved choice.
+@@ -463,7 +464,7 @@ function OpenSetupDialog({ onClose, onDone }: SetupDialogProps) {
+ 				) : (
+ 					<div className="flex flex-col gap-4 overflow-y-auto px-6 py-5" data-testid="setup-stage-pickers">
+ 						<p className="text-xs text-muted-foreground">
+-							Pick the model for each tier. All three are required before chats can start.
++							Pick Strong and Cheap to start text learning. Vision is optional and enables image-based tools.
+ 						</p>
+ 						{SLOT_ORDER.map((slot) => {
+ 							const entry = picked[slot];
+@@ -473,13 +474,13 @@ function OpenSetupDialog({ onClose, onDone }: SetupDialogProps) {
+ 							const levelsForEntry = metadata?.supportedLevels ?? (entry ? Object.keys(THINKING_LABEL) : []);
+ 							const available = catalog?.models ?? (failed ? [] : undefined);
+ 							const slotCatalog = slot === "vision"
+-								? available?.filter((m) => m.input.includes("image") || m.provider === CUSTOM_PROVIDER.id)
++								? available?.filter((m) => m.input.includes("image"))
+ 								: available;
+ 							return (
+ 								<div key={slot} data-testid={`setup-slot-${slot}`} className="flex flex-col gap-1.5">
+ 									<span className="flex items-center gap-1.5">
+ 										<span className="font-ui text-sm text-foreground">{SLOT_META[slot].label}</span>
+-										{!catalog?.slots?.[slot]?.model && !picked[slot] && (
++										{slot !== "vision" && !catalog?.slots?.[slot]?.model && !picked[slot] && (
+ 											<span
+ 												data-testid={`setup-needed-${slot}`}
+ 												className="rounded-sm border border-border px-1 py-0.5 text-[10px] font-normal tracking-wide text-muted-foreground"
+diff --git a/src/agent/models.ts b/src/agent/models.ts
+index a30802e..d6b0efa 100644
+--- a/src/agent/models.ts
++++ b/src/agent/models.ts
+@@ -18,6 +18,7 @@ import { type ModelRole } from "../../config.ts";
+ import { DEFAULT_THINKING_ORDER } from "../core/settings.ts";
+ import { managedMode, parseManagedConfig, serverEditionState } from "../core/server-edition.ts";
+ import { CUSTOM_PROVIDER } from "../core/auth-keys.ts";
++import { assertImageCapability } from "../core/model-capabilities.ts";
+ import packageMetadata from "../../package.json" with { type: "json" };
+ import { capturePreparedBackgroundPayload } from "./background-capture.ts";
+ import { chatGPTModel } from "./chatgpt-bridge.ts";
+@@ -230,10 +231,7 @@ export function piEngineForSpec(spec: ResolvedModelSpec, background: boolean | (
+ 	const nativeId = nativeSubscriptionId(spec.provider);
+ 	const registeredModel = spec.provider === "chatgpt" ? chatGPTModel(spec.id) : nativeId ? nativeSubscriptionModel(spec.provider, spec.id) : models.getModel(spec.provider, spec.id);
+ 	const custom = providerSource?.isCustom(spec.provider) ?? false;
+-	// Custom endpoint owners authorize image attempts independently of sparse
+-	// discovery metadata. Never promote the registered/catalog capabilities.
+-	const permitImages = (value: Model<Api>): Model<Api> => ({ ...value, input: ["text", "image"] });
+-	const model = custom && registeredModel ? permitImages(registeredModel) : registeredModel;
++	const model = registeredModel;
+ 	if (!model) {
+ 		throw new Error(`${spec.provider} catalog has no model ${spec.id}`);
+ 	}
+@@ -273,7 +271,8 @@ export function piEngineForSpec(spec: ResolvedModelSpec, background: boolean | (
+ 				const currentLevel = thinkingPreference
+ 					? clampThinkingLevel(currentModel, thinkingPreference)
+ 					: defaultThinkingLevel(currentModel);
+-				const customModel = permitImages(currentModel);
++				try { assertImageCapability(currentModel.input, context.messages); } catch (error) { return lazyStream(currentModel, async () => { throw error; }); }
++				const customModel = currentModel;
+ 				return current.streamSimple(
+ 					customModel,
+ 					context,
+@@ -281,6 +280,7 @@ export function piEngineForSpec(spec: ResolvedModelSpec, background: boolean | (
+ 				);
+ 			}
+ 			const purpose = typeof background === "function" ? background : () => background;
++			try { assertImageCapability(model.input, context.messages); } catch (error) { return lazyStream(model, async () => { throw error; }); }
+ 			const stream = spec.provider === "chatgpt" ? chatGPTStream(purpose, lifecycle) : nativeId ? nativeSubscriptionStream(models.getProvider(nativeId)!, purpose, lifecycle) : models.streamSimple.bind(models);
+ 			// Direct Anthropic auth is resolved per request. Keep full replay: Pi's
+ 			// message-thread fingerprint does not include that rotating credential.
+diff --git a/src/agent/subagents/headless.ts b/src/agent/subagents/headless.ts
+index 916d3c1..35c86a1 100644
+--- a/src/agent/subagents/headless.ts
++++ b/src/agent/subagents/headless.ts
+@@ -366,12 +366,14 @@ export async function loadIsolatedPage(page: IsolatedPage, html: string): Promis
+ // ─── Demo execution ──────────────────────────────────────────────────────────
+ 
+ async function runDemo(html: string, opts: RunDemoOptions = {}): Promise<DemoRunResult> {
++	if (process.env.LH_MANAGED_CONFIG !== undefined && process.env.LH_MANAGED_CONFIG !== "false") throw new Error("Generated demo требует проверенного изолированного browser runtime");
+ 	return withBrowserPage(page => runDemoOnPage(page, html, opts));
+ }
+ 
+ /** Production execution on an owned page; the packaged gate uses this same
+  * function with its explicitly scratch-profiled helper target. */
+ export async function runDemoOnPage(page: import("puppeteer-core").Page, html: string, opts: RunDemoOptions = {}): Promise<DemoRunResult> {
++	if (process.env.LH_MANAGED_CONFIG !== undefined && process.env.LH_MANAGED_CONFIG !== "false") throw new Error("Generated demo требует проверенного изолированного browser runtime");
+ 	const settleMs = opts.settleMs ?? 2000;
+ 	const consoleErrors: string[] = [];
+ 	const pageErrors: string[] = [];
+diff --git a/src/agent/subagents/runner.ts b/src/agent/subagents/runner.ts
+index 00cb959..827a16d 100644
+--- a/src/agent/subagents/runner.ts
++++ b/src/agent/subagents/runner.ts
+@@ -205,7 +205,9 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
+ 			jobStore.updateJob(jobId, { status: "error", error: `unknown kind ${job.kind}`, activity: "failed" });
+ 			return;
+ 		}
+-		const engine = pickEngine(job.kind);
++		let engine: PiEngine | undefined;
++		let engineUnavailable = false;
++		try { engine = pickEngine(job.kind); } catch { engineUnavailable = true; }
+ 		// The per-need refusal guards (BYOK 2026-09-22 / provider-key
+ 		// interlude 2026-09-25): no engine for the kind's tier, or the
+ 		// resolved engine's provider key gone — both refuse through the SAME
+@@ -244,6 +246,13 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
+ 								};
+ 			await finishJob(jobId, failure);
+ 		};
++		if (engineUnavailable) { await refuse("Модель недоступна или запрещена административной политикой"); return; }
++		if (engine && (job.kind === "visual" || job.kind === "pdf") && !engine.model.input.includes("image")) {
++			await refuse("Функция недоступна: модель роли не поддерживает изображения"); return;
++		}
++		if (job.kind === "demo" && process.env.LH_MANAGED_CONFIG !== undefined && process.env.LH_MANAGED_CONFIG !== "false") {
++			await refuse("Запуск generated demo заблокирован до проверки изолированного browser runtime"); return;
++		}
+ 		if (!engine) {
+ 			const tier = ROLE_SLOT[KIND_ROLE[job.kind]];
+ 			const envelope = modelsNotConfigured([tier]);
+diff --git a/src/agent/teacher-agent.ts b/src/agent/teacher-agent.ts
+index 33869ed..bc003b5 100644
+--- a/src/agent/teacher-agent.ts
++++ b/src/agent/teacher-agent.ts
+@@ -118,6 +118,8 @@ export type StepUsageCollector = (usage: Usage) => void;
+ 
+ /** Per-request construction options (the handler wires all of these). */
+ export interface AgentBuildOptions {
++	/** Server-resolved worker capabilities; applies to the actual model registry. */
++	jobCapabilities?: { visual: boolean; pdf: boolean; demo: boolean };
+ 	/** Model + stream function — tests inject a scripted faux engine. */
+ 	engine?: PiEngine;
+ 	callPurpose?: { background: boolean };
+@@ -339,7 +341,7 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
+ 		...(sendToUserApplies(kind, engine.model, opts.tools !== undefined)
+ 			? [withArgumentHeal(sendToUserTool)]
+ 			: []),
+-	];
++	].filter(tool => opts.jobCapabilities?.[tool.name as "visual" | "pdf" | "demo"] !== false);
+ 	const contributions = opts.tools === undefined && opts.chatId && opts.pluginContributions
+ 		? opts.pluginContributions({ chatId: opts.chatId, agent: kind }, [...CONVERSATION_TOOL_NAMES, ...builtinTools.map(tool => tool.name)])
+ 		: undefined;
+diff --git a/src/agent/tools/read.ts b/src/agent/tools/read.ts
+index 551ab71..cd22cfb 100644
+--- a/src/agent/tools/read.ts
++++ b/src/agent/tools/read.ts
+@@ -127,14 +127,12 @@ export function createReadTool(model?: ReadModel): AgentTool<typeof readInput> {
+ 			const mime = await detectSupportedImageMimeTypeFromFile(absolute);
+ 			const buffer = await fs.readFile(absolute, { signal });
+ 			if (mime) {
++				if (model && !model.input.includes("image")) throw new Error("Чтение изображения недоступно: выбранная модель не поддерживает изображения");
+ 				const processed = await processImage(buffer, mime, { resizeOptions: model?.inputLimits?.images?.resize });
+ 				signal?.throwIfAborted();
+ 				const note = processed.ok
+ 					? [`Read image file [${processed.mimeType}]`, ...processed.hints]
+ 					: [`Read image file [${mime}]`, processed.message];
+-				if (model && !model.input.includes("image")) {
+-					note.push("[Current model does not support images. The image will be omitted from this request.]");
+-				}
+ 				return {
+ 					text: note.join("\n"),
+ 					...(processed.ok ? { images: [{ data: processed.data, mimeType: processed.mimeType }] } : {}),
+diff --git a/src/core/model-capabilities.ts b/src/core/model-capabilities.ts
+new file mode 100644
+index 0000000..2c6182c
+--- /dev/null
++++ b/src/core/model-capabilities.ts
+@@ -0,0 +1,8 @@
++export function hasImagePayload(messages: readonly { content?: unknown }[]): boolean {
++	return messages.some(message => Array.isArray(message.content) && message.content.some((block: unknown) =>
++		Boolean(block) && typeof block === "object" && (block as { type?: unknown }).type === "image"));
++}
++
++export function assertImageCapability(input: readonly string[], messages: readonly { content?: unknown }[]): void {
++	if (!input.includes("image") && hasImagePayload(messages)) throw new Error("Выбранная модель не поддерживает изображения. Выберите совместимую модель для этой сессии.");
++}
+diff --git a/src/core/settings.ts b/src/core/settings.ts
+index d9a82a0..c6c056c 100644
+--- a/src/core/settings.ts
++++ b/src/core/settings.ts
+@@ -318,7 +318,7 @@ export function customProviderUsable(
+  *  models section carries a model in every slot. Thinking levels stay
+  *  optional (absent = the resolved tier's budget). */
+ export function slotsConfigured(models: ModelsSettings | undefined): boolean {
+-	return Boolean(models?.strong?.model && models?.cheap?.model && models?.vision?.model);
++	return Boolean(models?.strong?.model && models?.cheap?.model);
+ }
+ 
+ /** Which slot a role draws from (model slots wave, 2026-09-20). Includes the
+diff --git a/src/server/chat-handler.ts b/src/server/chat-handler.ts
+index eb9ea52..ad6288c 100644
+--- a/src/server/chat-handler.ts
++++ b/src/server/chat-handler.ts
+@@ -185,6 +185,10 @@ function resolveEngine(role: ModelRole): PiEngine | undefined {
+ 	return spec ? piEngineForSpec(spec, true, undefined, retentionForSlot(ROLE_SLOT[role])) : undefined;
+ }
+ 
++function roleAcceptsImages(role: ModelRole): boolean {
++	try { return resolveEngine(role)?.model.input.includes("image") ?? false; } catch { return false; }
++}
++
+ /** Slot policy is independent of model overrides. Read fresh per operation,
+  * including parked conversations, background loops and compaction. */
+ function retentionForSlot(slot: ModelSlotName) {
+@@ -690,6 +694,11 @@ export async function handleChatInput(
+ 	});
+ 	let pendingSideBudgetError: Error | undefined;
+ 	const agentOpts: AgentBuildOptions = {
++		jobCapabilities: {
++			visual: roleAcceptsImages("visualMaker"),
++			pdf: roleAcceptsImages("pdfReader"),
++			demo: process.env.LH_MANAGED_CONFIG === undefined || process.env.LH_MANAGED_CONFIG === "false",
++		},
+ 		pluginContributions,
+ 		engine,
+ 		callPurpose,
+diff --git a/src/server/model-catalog.ts b/src/server/model-catalog.ts
+index c54248a..6fb53c7 100644
+--- a/src/server/model-catalog.ts
++++ b/src/server/model-catalog.ts
+@@ -294,6 +294,7 @@ function validateSlotSpec(name: ModelSlotName, slot: { model?: { provider: strin
+ 		if (!connectionModel(provider, id)) {
+ 			return { ok: false, error: `No model "${id}" in the ${provider} catalog` };
+ 		}
++		if (name === "vision" && !connectionModel(provider, id)?.input.includes("image")) return { ok: false, error: "Vision требует модель с заявленной поддержкой изображений" };
+ 	}
+ 	// BYOK interlude (owner, 2026-09-22): the supported-level verdict is
+ 	// DEAD — a slot write with a pinned level never rejects; the WRITE
+diff --git a/tests/agent-image-paths.test.ts b/tests/agent-image-paths.test.ts
+index 7c5eb62..ecd7a53 100644
+--- a/tests/agent-image-paths.test.ts
++++ b/tests/agent-image-paths.test.ts
+@@ -165,13 +165,13 @@ test("shared read omits corrupt recognized images without exposing a raw image f
+ 	assert.ok(!JSON.stringify(requests[1]).includes(bytes.toString("base64")));
+ });
+ 
+-test("shared read supplies the native nonvision-model note", async () => {
++test("shared read refuses image content for a text-only model", async () => {
+ 	const file = path.join(scratch, "nonvision.png");
+ 	fs.writeFileSync(file, png(24, 16));
+ 	const { engine, requests } = scripted(readSteps(file), undefined, false);
+ 	await createTeacherAgent(undefined, { engine, tools: { read: readTool } }).prompt("Inspect the file.");
+ 	assert.equal(requests.length, 2);
+-	assert.match(text(requests[1]!), /\[Current model does not support images\. The image will be omitted from this request\.\]/);
++	assert.match(text(requests[1]!), /не поддерживает изображения/);
+ });
+ 
+ test("teacher read binds independent active-model resize limits without mutating the shared tool", async () => {
+diff --git a/tests/custom-provider-lifecycle.test.ts b/tests/custom-provider-lifecycle.test.ts
+index d4b259c..2dad52c 100644
+--- a/tests/custom-provider-lifecycle.test.ts
++++ b/tests/custom-provider-lifecycle.test.ts
+@@ -22,9 +22,9 @@ const { callCost } = await import("../src/server/pricing.ts");
+ const { createReadTool } = await import("../src/agent/tools/read.ts");
+ const { installCustomProviderSource } = await import("../src/server/custom-provider.ts");
+ let requests: { url: string; auth: string | null; body: Record<string, unknown> }[];
+-function configure(baseUrl = "http://first/v1", reasoning = false, maxTokens = 512, authMode: "keyless" | "apiKey" = "apiKey") {
++function configure(baseUrl = "http://first/v1", reasoning = false, maxTokens = 512, authMode: "keyless" | "apiKey" = "apiKey", imageCapable = false) {
+ 	const key = authMode === "apiKey" ? readCustomAuth().fileKey() ?? "first-key" : undefined;
+-	writeSettings({ version: 1, customProvider: authorizeFixture({ baseUrl, authMode, models: [{ id: "m", context: 16384, maxTokens, reasoning }] }, key) });
++	writeSettings({ version: 1, customProvider: authorizeFixture({ baseUrl, authMode, models: [{ id: "m", context: 16384, maxTokens, reasoning, image: imageCapable }] }, key) });
+ }
+ function answer() {
+ 	return new Response(`data: ${JSON.stringify({ id: "fake", choices: [{ index: 0, delta: { role: "assistant", content: "ok" }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } })}\n\ndata: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+@@ -78,32 +78,38 @@ test("unset preference reselects the existing default against current reasoning
+ 	assert.equal(requests[0]!.body.reasoning_effort, "medium");
+ 	configure(); await run(engine); assert.equal(requests[1]!.body.reasoning_effort, undefined);
+ });
+-test("catalog capabilities remain reported and prices unknown despite runtime image permission", () => {
++test("runtime preserves reported capabilities and custom pricing stays unknown", () => {
+ 	const engine = piEngineForSpec({ provider: "custom", id: "m" });
+-	assert.deepEqual(engine.model.input, ["text", "image"]);
++	assert.deepEqual(engine.model.input, ["text"]);
+ 	const dto = modelCatalog().models.find((m) => m.provider === "custom")!;
+ 	assert.deepEqual(dto.input, ["text"]); assert.equal(dto.cost, null);
+ 	assert.equal(callCost({ inputTokens: 100, outputTokens: 100 }, "custom:m"), null);
+ 	assert.equal(catalogContextLimits().get("custom:m"), 16384);
+ });
+ const image = { type: "image" as const, data: createCanvas(1, 1).toBuffer("image/png").toString("base64"), mimeType: "image/png" };
+-test("actual native encoder preserves USER and tool-result images under missing metadata, including after reload", async () => {
++test("text-only custom requests refuse images before dispatch; adding image capability restores native delivery", async () => {
+ 	const engine = piEngineForSpec({ provider: "custom", id: "m" });
+ 	const messages: Message[] = [
+ 		{ role: "user", content: [{ type: "text", text: "look" }, image], timestamp: 0 },
+ 		fauxAssistantMessage([fauxToolCall("read", {}, { id: "read-1" })], { stopReason: "toolUse" }),
+ 		{ role: "toolResult", toolCallId: "read-1", toolName: "read", content: [image], isError: false, timestamp: 1 },
+ 	];
+-	await run(engine, messages); configure("http://second/v1"); await run(engine, messages);
++	const refused = await run(engine, messages);
++	assert.equal(refused.stopReason, "error");
++	assert.match(refused.errorMessage ?? "", /не поддерживает изображения/);
++	assert.equal(requests.length, 0);
++	configure("http://second/v1", false, 512, "apiKey", true);
++	assert.equal((await run(engine, messages)).stopReason, "stop");
+ 	for (const request of requests) {
+ 		const body = JSON.stringify(request.body.messages);
+ 		assert.equal((body.match(/"type":"image_url"/g) ?? []).length, 2);
+ 		assert.equal((body.match(/data:image\/png;base64/g) ?? []).length, 2);
+ 		assert.ok(!body.includes("image omitted"));
+ 	}
+-	assert.deepEqual(piModels().getModel("custom", "m")!.input, ["text"]);
++	assert.deepEqual(piModels().getModel("custom", "m")!.input, ["text", "image"]);
+ });
+ test("teacher-bound read returns image without contradictory omission note", async () => {
++	configure("http://first/v1", false, 512, "apiKey", true);
+ 	const file = path.join(scratch, "synthetic.png"); fs.writeFileSync(file, Buffer.from(image.data, "base64"));
+ 	const engine = piEngineForSpec({ provider: "custom", id: "m" });
+ 	const result = await createReadTool(engine.model).execute("read-1", { path: file });
+@@ -111,6 +117,7 @@ test("teacher-bound read returns image without contradictory omission note", asy
+ 	assert.ok(!JSON.stringify(result).includes("image will be omitted"));
+ });
+ test("backend image rejection surfaces once, never retries without images", async () => {
++	configure("http://first/v1", false, 512, "apiKey", true);
+ 	globalThis.fetch = async (url, init) => { capture(url, init); return Response.json({ error: { message: "images rejected by backend" } }, { status: 400 }); };
+ 	const result = await run(piEngineForSpec({ provider: "custom", id: "m" }), [{ role: "user", content: [image], timestamp: 0 }]);
+ 	assert.equal(result.stopReason, "error"); assert.match(result.errorMessage ?? "", /images rejected/); assert.equal(requests.length, 1);
+diff --git a/tests/model-catalog-setup.test.tsx b/tests/model-catalog-setup.test.tsx
+index 847f382..8cfed17 100644
+--- a/tests/model-catalog-setup.test.tsx
++++ b/tests/model-catalog-setup.test.tsx
+@@ -153,7 +153,7 @@ test("cold saved disconnected pins still enter the provider stage, without any m
+ 	assert.deepEqual(stages, ["setup-stage-loading", "setup-stage-keys"]);
+ });
+ 
+-for (const count of [0, 1, 2]) test(`connecting with ${count} saved slots only requires the missing slots; stale identities/thinking survive`, async () => {
++for (const count of [0, 1]) test(`connecting with ${count} saved slots only requires the missing slots; stale identities/thinking survive`, async () => {
+ 	installFetch(); const before = catalog(false);
+ 	if (count < 1) before.slots.strong = null;
+ 	if (count < 2) before.slots.cheap = null;
+@@ -211,7 +211,7 @@ test("saved completeness follows ordinary repairs and survives temporary connect
+ 	await render(<StateReader />); await answer(0, catalog());
+ 	assert.equal(state!.configured, true);
+ 	await act(async () => notifySettingsSaved("keys")); assert.equal(state!.configured, true);
+-	const partial = catalog(false); partial.slots.vision = null;
++	const partial = catalog(false); partial.slots.cheap = null;
+ 	await answer(1, partial); assert.equal(state!.configured, false); assert.equal(state!.zeroKeys, true);
+ 	await act(async () => notifySettingsSaved("models")); await answer(2, catalog(false));
+ 	assert.equal(state!.configured, true); assert.equal(state!.zeroKeys, true, "saved is not connected");
+diff --git a/tests/optional-vision.test.ts b/tests/optional-vision.test.ts
+new file mode 100644
+index 0000000..7f12c9f
+--- /dev/null
++++ b/tests/optional-vision.test.ts
+@@ -0,0 +1,42 @@
++import { test } from "node:test";
++import assert from "node:assert/strict";
++import { createFauxCore } from "@earendil-works/pi-ai";
++import { assertImageCapability } from "../src/core/model-capabilities.ts";
++import { slotsConfigured } from "../src/core/settings.ts";
++import { createTeacherAgent, createProberAgent, createPracticeAgent } from "../src/agent/teacher-agent.ts";
++import type { ChatStore, JobStore } from "../src/core/ports.ts";
++
++test("text-only readiness and actual tool registries omit visual workers and restore them with capabilities", () => {
++	const faux = createFauxCore({});
++	const engine = { model: { ...faux.getModel(), input: ["text"] as ["text"] }, streamFn: faux.streamSimple.bind(faux) };
++	const forbidden = () => { throw new Error("Registry construction must not access records"); };
++	const chatStore = new Proxy({}, { get: () => forbidden }) as ChatStore;
++	const jobStore = new Proxy({}, { get: () => forbidden }) as JobStore;
++	const ctx = { chatId: "synthetic", chatStore, jobStore, spawn: forbidden, deliver: forbidden };
++	const caps = { visual: false, pdf: false, demo: false };
++	const teacher = createTeacherAgent(ctx, { engine, jobCapabilities: caps });
++	const names = teacher.state.tools.map(tool => tool.name);
++	assert.ok(names.includes("quiz") && names.includes("research") && names.includes("read"));
++	assert.ok(!names.includes("visual") && !names.includes("pdf") && !names.includes("demo"));
++	const prober = createProberAgent(ctx, { engine, jobCapabilities: caps });
++	assert.ok(!prober.state.tools.some(tool => tool.name === "pdf"));
++	const practice = createPracticeAgent({ chatId: "synthetic", chatStore: { getChat: () => null }, jobs: ctx }, { engine, jobCapabilities: caps });
++	assert.ok(practice.state.tools.some(tool => tool.name === "problem"));
++	assert.ok(!practice.state.tools.some(tool => tool.name === "pdf"));
++	const restored = createTeacherAgent(ctx, { engine, jobCapabilities: { visual: true, pdf: true, demo: true } });
++	assert.ok(restored.state.tools.some(tool => tool.name === "visual"));
++	assert.ok(restored.state.tools.some(tool => tool.name === "pdf"));
++	assert.equal(slotsConfigured({ strong: { model: { provider: "custom", id: "text" } }, cheap: { model: { provider: "custom", id: "text" } } }), true);
++});
++
++test("image capability rejects both user and tool-result payloads without changing saved messages", () => {
++	const image = { type: "image", data: "synthetic", mimeType: "image/png" };
++	for (const role of ["user", "toolResult"]) {
++		const messages = [{ role, content: [image] }];
++		const before = structuredClone(messages);
++		assert.throws(() => assertImageCapability(["text"], messages), /не поддерживает изображения/);
++		assert.deepEqual(messages, before);
++		assert.doesNotThrow(() => assertImageCapability(["text", "image"], messages));
++	}
++	assert.doesNotThrow(() => assertImageCapability(["text"], [{ content: "synthetic text" }]));
++});
+diff --git a/tests/settings-pure.test.ts b/tests/settings-pure.test.ts
+index 2b24252..20dbfd4 100644
+--- a/tests/settings-pure.test.ts
++++ b/tests/settings-pure.test.ts
+@@ -358,7 +358,7 @@ describe("keyStatusLine — the minimal at-a-glance state", () => {
+ });
+ 
+ describe("first-run gate — slotsConfigured + setupStage (model-slots wave)", () => {
+-	it("slotsConfigured: all three slot models required — thinking levels are optional", () => {
++	it("slotsConfigured: Strong and Cheap required; Vision and thinking levels are optional", () => {
+ 		assert.equal(slotsConfigured(undefined), false, "no record = unconfigured");
+ 		assert.equal(slotsConfigured({}), false, "empty models section");
+ 		assert.equal(
+@@ -366,8 +366,8 @@ describe("first-run gate — slotsConfigured + setupStage (model-slots wave)", (
+ 				strong: { model: { provider: "zai", id: "glm-5.3-flash" } },
+ 				cheap: { model: { provider: "zai", id: "glm-4.7-flash" } },
+ 			}),
+-			false,
+-			"vision missing",
++			true,
++			"text learning does not require vision",
+ 		);
+ 		assert.equal(
+ 			slotsConfigured({
+diff --git a/tests/setup-dialog-interaction.test.tsx b/tests/setup-dialog-interaction.test.tsx
+index eba70f2..f47e2a3 100644
+--- a/tests/setup-dialog-interaction.test.tsx
++++ b/tests/setup-dialog-interaction.test.tsx
+@@ -161,7 +161,7 @@ describe("setup polish interactions", () => {
+ 
+ 	it("model and thinking dropdowns keep outside-click dismissal and model guidance uses two sentences", async () => {
+ 		await mount({ keyed: true });
+-		assert.equal(element('[data-testid="setup-stage-pickers"] > p').textContent, "Pick the model for each tier. All three are required before chats can start.");
++		assert.equal(element('[data-testid="setup-stage-pickers"] > p').textContent, "Pick Strong and Cheap to start text learning. Vision is optional and enables image-based tools.");
+ 		await click(element('[data-testid="setup-trigger-strong"]'));
+ 		await click(element('[data-testid="setup-dialog"] h2'));
+ 		assert.equal(document.querySelector('[data-testid="setup-menu-strong"]'), null);
