@@ -1,0 +1,31 @@
+name: learnharness-pilot
+services:
+  learnharness:
+    # Set a checked candidate/stable immutable digest, never an automatic latest update.
+    image: ${LH_IMAGE:?Set LH_IMAGE to a checked image@sha256 digest}
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: '3000'
+      LH_DATA_DIR: /data/learning
+      LH_AUTH_FILE: /data/auth.json
+      NEXT_TELEMETRY_DISABLED: '1'
+    ports:
+      - '127.0.0.1:3101:3000'
+    volumes:
+      - pilot-data:/data
+    mem_limit: 4g
+    mem_reservation: 1g
+    cpus: 3.0
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
+volumes:
+  pilot-data:
