@@ -2,7 +2,9 @@
 
 Дата: 6 декабря 2026 года. **Статус: локальный development candidate, этап не принят.**
 Рабочий Gatekeeper, Strata, SearXNG, существующие volumes и тег latest не изменялись.
-Коммиты находятся локально в `C:/LearnHarness/packaging`; публикация и GitHub Actions ещё не выполнялись.
+Обновление 7 декабря: коммиты опубликованы в GitHub, ветка `server-edition-milestone-1`,
+draft PR https://github.com/MaelsPrower/learnharness-docker/pull/1. Первый Linux CI запущен;
+его результат следует проверять в Actions, локальные результаты ниже от этого не меняются.
 
 ## Исходники
 
@@ -36,7 +38,7 @@ checkout. Это проверка восстановления исходник�
 | Аудит production npm dependencies | Root и все пять source-plugin packages: **0** найденных уязвимостей после точечных lockfile updates |
 | Полный npm audit, включая dev-toolchain | 14: 13 Moderate, 1 High (`tar` в Electron toolchain), 0 Critical |
 | Docker build/container scan/SBOM | Не запускались локально: Docker недоступен; настроены отдельными CI gates |
-| GitHub Linux amd64 CI | Не выполнялся: GitHub ещё не установлен/подключён в этой сессии |
+| GitHub Linux amd64 CI | 7 декабря запущен через PR; результат доступен в GitHub Actions |
 | Реальная Strata/SearXNG, Gatekeeper load, rollback | Не выполнялись |
 
 Полный прогон относится к snapshot с патчами 0001–0014. Последующие ограничения
@@ -99,7 +101,6 @@ native plugin loading и предыдущие browser stages прошли. Пр�
 
 ## Продолжение работы
 
-GitHub-интеграция найдена, но её установка/подключение не подтверждены. После предоставления
-доступа можно опубликовать review branch и запустить подготовленный Linux CI. До этого
-исходники, локальные коммиты, конфигурация и инструкции полностью доступны в рабочем каталоге.
+GitHub подключён, права записи подтверждены, история локальных коммитов опубликована.
+Для нового облачного checkout см. [cloud-development.md](cloud-development.md).
 Непроверенный candidate и latest не публиковались.
