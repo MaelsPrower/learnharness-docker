@@ -16,3 +16,8 @@
 0015-managed-external-service-boundaries.patch
 0016-plugin-browser-contracts.patch
 0017-offline-headless-helper-fixture.patch
+0018-ui-locale-foundation.patch
+0019-localize-settings-and-session-controls.patch
+0020-localize-settings-sections.patch
+0021-localize-provider-and-agent-settings.patch
+0022-localize-custom-provider-editor.patch

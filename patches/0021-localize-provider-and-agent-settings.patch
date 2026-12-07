@@ -1,0 +1,304 @@
+diff --git a/components/settings/agent-section.tsx b/components/settings/agent-section.tsx
+index 00bb51b..92a6a07 100644
+--- a/components/settings/agent-section.tsx
++++ b/components/settings/agent-section.tsx
+@@ -47,6 +47,7 @@
+  * missing (the toggle painted its old state until a remount re-fetched).
+  */
+ 
++import { useUiText } from "@/components/ui-locale";
+ import { useCallback, useEffect, useRef, useState } from "react";
+ import type { CacheRetention } from "@earendil-works/pi-ai";
+ import { CacheRetentionMenu, cacheRetentionLabel } from "./cache-retention-menu.tsx";
+@@ -392,6 +393,7 @@ export function AgentSection({
+ 	/** Writes the whole compaction section (replace-PUT discipline). */
+ 	onCompactionChange: (next: CompactionSettings) => boolean | Promise<boolean>;
+ }) {
++	const t = useUiText();
+ 	const { catalog: body, failed: catalogFailed, refresh: refreshCatalog } = useModelCatalog();
+ 	const catalog = body?.models;
+ 	const slots = body?.slots;
+@@ -605,7 +607,7 @@ export function AgentSection({
+ 
+ 	return (
+ 		<>
+-			<SettingsGroup label="Models" testid="group-models">
++			<SettingsGroup label={t("Models")} testid="group-models">
+ 				<button
+ 					type="button"
+ 					data-testid="models-advanced"
+@@ -613,7 +615,7 @@ export function AgentSection({
+ 					onClick={() => { setAdvancedModels(!advancedModels); setOpenMenu(null); }}
+ 					className="mb-1 self-start text-xs text-muted-foreground hover:text-foreground"
+ 				>{advancedModels ? "Hide advanced settings" : "Show advanced settings"}</button>
+-				{catalogFailed && <p role="alert" className="text-xs text-error">Model catalog could not be loaded. Check the connection and retry. <button type="button" className="underline" onClick={refreshCatalog}>Retry</button></p>}
++				{catalogFailed && <p role="alert" className="text-xs text-error">Model catalog could not be loaded. Check the connection and retry. <button type="button" className="underline" onClick={refreshCatalog}>{t("Retry")}</button></p>}
+ 				{MODEL_SLOTS.map((slot) => {
+ 					const override = models?.[slot];
+ 					const modelId = override?.model?.id ?? "";
+@@ -745,7 +747,7 @@ export function AgentSection({
+ 				})}
+ 				<ModelCatalogRefreshRow />
+ 				<SettingsRow
+-					label="Concurrent worker requests"
++					label={t("Concurrent worker requests")}
+ 					hint="Maximum simultaneous background-worker model requests. Direct conversations are not limited."
+ 					testid="worker-request-concurrency-row"
+ 				>
+@@ -767,7 +769,7 @@ export function AgentSection({
+ 							step={1}
+ 							value={String(agent?.workerRequestConcurrency ?? "")}
+ 							placeholder={String(resolvedAgent.workerRequestConcurrency)}
+-							ariaLabel="Concurrent worker requests"
++							ariaLabel={t("Concurrent worker requests")}
+ 							testid="input-worker-request-concurrency"
+ 							onCommit={(value) => {
+ 								const next = composeWorkerRequestConcurrency(agent, value);
+@@ -780,7 +782,7 @@ export function AgentSection({
+ 				</SettingsRow>
+ 			</SettingsGroup>
+ 
+-			<SettingsGroup label="Tools" testid="group-tools">
++			<SettingsGroup label={t("Tools")} testid="group-tools">
+ 				{/* The prober's graph tools (wave 7, owner ruling 2026-09-23):
+ 				    FIRST row of the group — its subject is the map, its
+ 				    mechanism is agent capability, so it lives in Tools but
+@@ -792,7 +794,7 @@ export function AgentSection({
+ 					const graphOn = graph?.enabled ?? true;
+ 					return (
+ 						<SettingsRow
+-							label="Graph tools"
++							label={t("Graph tools")}
+ 							hint={graphOn ? "Lets the tutor consult your knowledge map between sessions" : "Graph is disabled"}
+ 							testid="graph-tools-row"
+ 							dimmed={!graphOn}
+@@ -800,7 +802,7 @@ export function AgentSection({
+ 							<Toggle
+ 								checked={agent?.graphTools?.enabled ?? true}
+ 								disabled={!graphOn}
+-								label="graph tools"
++								label={t("graph tools")}
+ 								onChange={(on) => onSectionChange(composeGraphTools(agent, on))}
+ 							/>
+ 						</SettingsRow>
+@@ -814,11 +816,11 @@ export function AgentSection({
+ 					const free = agent?.tools?.explain === true;
+ 					return (
+ 						<SettingsRow
+-							label="Quizzing"
++							label={t("Quizzing")}
+ 							hint="How both tutors check your understanding"
+ 							testid="quiz-mechanics-row"
+ 						>
+-							<SettingsSegmentedControl label="Quizzing mechanics" testidPrefix="quiz-mechanics"
++							<SettingsSegmentedControl label={t("Quizzing mechanics")} testidPrefix="quiz-mechanics"
+ 								options={[{ value: "choice", label: "Multiple choice" }, { value: "free", label: "Free recall" }]}
+ 								value={free ? "free" : "choice"} onChange={(next) => onSectionChange(composeQuizMechanics(agent, next))} />
+ 						</SettingsRow>
+@@ -850,22 +852,22 @@ export function AgentSection({
+ 					};
+ 					return (
+ 						<div data-testid="file-access-row" className="flex flex-col gap-2">
+-							<SettingsRow label="File access" hint={!restricted
++							<SettingsRow label={t("File access")} hint={!restricted
+ 								? "Broad local source access, except protected locations"
+ 								: folders.length ? "Only listed folders and subfolders."
+ 									: "Restricted: no folders allowed. Add a folder to enable access."}>
+ 								<div className="flex items-center gap-2 text-xs">
+-									<span>Restrict to listed folders</span>
+-									<Toggle checked={restricted} label="Restrict to listed folders" onChange={(on) => onSectionChange(composeFileRestriction(effectiveAgent, on))} />
++									<span>{t("Restrict to listed folders")}</span>
++									<Toggle checked={restricted} label={t("Restrict to listed folders")} onChange={(on) => onSectionChange(composeFileRestriction(effectiveAgent, on))} />
+ 								</div>
+ 							</SettingsRow>
+ 							{fileAccessError && <p role="alert" data-testid="file-access-config-error" className="text-xs text-error">{fileAccessError}</p>}
+ 							<div className="flex gap-2 pl-3">
+-								<input value={folderInput} aria-label="Allowed folder path" data-testid="file-access-add" placeholder="Absolute path or ~/folder"
++								<input value={folderInput} aria-label={t("Allowed folder path")} data-testid="file-access-add" placeholder={t("Absolute path or ~/folder")}
+ 									onChange={(event) => { setFolderInput(event.target.value); setFolderError(null); }}
+ 									onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addFolder(); } }}
+ 									className="min-w-0 flex-1 rounded-sm border border-border bg-background px-2 py-1 font-ui text-xs" />
+-								<button type="button" data-testid="file-access-add-button" disabled={!folderInput.trim()} onClick={addFolder} className="rounded-sm border border-border px-2 text-xs disabled:opacity-40">Add folder</button>
++								<button type="button" data-testid="file-access-add-button" disabled={!folderInput.trim()} onClick={addFolder} className="rounded-sm border border-border px-2 text-xs disabled:opacity-40">{t("Add folder")}</button>
+ 							</div>
+ 							{folderError && <p role="alert" data-testid="file-access-input-error" className="pl-3 text-xs text-error">{folderError}</p>}
+ 							{folders.map((folder) => (
+@@ -873,7 +875,7 @@ export function AgentSection({
+ 									<span title={folder} className="min-w-0 truncate font-ui text-muted-foreground">{folder}</span>
+ 									<button type="button" aria-label={`Remove ${folder}`} data-testid="file-access-remove"
+ 										onClick={() => onSectionChange(composeRemoveFolder(effectiveAgent, folder))}
+-										className="rounded-sm px-1.5 text-muted-foreground hover:text-foreground">Remove</button>
++										className="rounded-sm px-1.5 text-muted-foreground hover:text-foreground">{t("Remove")}</button>
+ 								</div>
+ 							))}
+ 						</div>
+@@ -885,7 +887,7 @@ export function AgentSection({
+ 					const open = openMenu?.target === "search";
+ 					return (
+ 						<SettingsRow
+-							label="Search engine"
++							label={t("Search engine")}
+ 							hint={search?.reason ?? undefined}
+ 							testid="search-engine-row"
+ 							dimmed={!anyKey}
+@@ -894,7 +896,7 @@ export function AgentSection({
+ 								<MenuTrigger
+ 									value={SEARCH_ENGINES.find(({ id }) => id === engine)?.label ?? ""}
+ 									emptyLabel="Automatic"
+-									ariaLabel="Search engine"
++									ariaLabel={t("Search engine")}
+ 									testid="search-engine-trigger"
+ 									open={open}
+ 									onClick={() => setOpenMenu(open ? null : { target: "search", kind: "engine" })}
+@@ -927,9 +929,9 @@ export function AgentSection({
+ 				})()}
+ 			</SettingsGroup>
+ 
+-			<SettingsGroup label="Context" testid="group-context">
++			<SettingsGroup label={t("Context")} testid="group-context">
+ 				<SettingsRow
+-					label="Compaction threshold"
++					label={t("Compaction threshold")}
+ 					hint={`${resolvedCompaction.thresholdTokens} tok`}
+ 					testid="compaction-row-threshold"
+ 				>
+@@ -958,24 +960,24 @@ export function AgentSection({
+ 					/>
+ 				</SettingsRow>
+ 				<SettingsRow
+-					label="Include reasoning in token estimates (OpenAI Responses only)"
++					label={t("Include reasoning in token estimates (OpenAI Responses only)")}
+ 					hint="Use saved output-token usage to account for replayed reasoning on matching OpenAI Responses models. Off uses the original text-based estimate."
+ 					testid="compaction-row-reasoning"
+ 				>
+ 					<Toggle
+-						label="Include reasoning in token estimates (OpenAI Responses only)"
++						label={t("Include reasoning in token estimates (OpenAI Responses only)")}
+ 						checked={resolvedCompaction.includeReasoning}
+ 						onChange={(includeReasoning) => onCompactionChange({ ...compaction, includeReasoning })}
+ 					/>
+ 				</SettingsRow>
+ 			</SettingsGroup>
+ 
+-			<SettingsGroup label="System prompts" testid="group-prompts">
+-				<p className="text-xs text-muted-foreground">Use the switch to choose between the default and your saved override.</p>
++			<SettingsGroup label={t("System prompts")} testid="group-prompts">
++				<p className="text-xs text-muted-foreground">{t("Use the switch to choose between the default and your saved override.")}</p>
+ 				{promptListStatus !== "ready" && <div className="flex items-center gap-2">
+-					{promptListStatus === "failed" ? <p role="alert" className="text-xs text-error">Couldn't load prompt segments.</p> :
++					{promptListStatus === "failed" ? <p role="alert" className="text-xs text-error">{t("Couldn't load prompt segments.")}</p> :
+ 						<p role="status" className="text-xs text-muted-foreground">{prompts ? "Refreshing prompt segments…" : "Loading prompt segments…"}</p>}
+-					<Button type="button" size="xs" variant="outline" onClick={() => void readPrompts()}>Retry</Button>
++					<Button type="button" size="xs" variant="outline" onClick={() => void readPrompts()}>{t("Retry")}</Button>
+ 				</div>}
+ 				{prompts && (
+ 					<div className="flex flex-col gap-4">
+diff --git a/components/settings/keys-section.tsx b/components/settings/keys-section.tsx
+index 4a56b2d..ff8f88f 100644
+--- a/components/settings/keys-section.tsx
++++ b/components/settings/keys-section.tsx
+@@ -23,6 +23,7 @@
+  * effect immediately. Plaintext never returns from the store.
+  */
+ 
++import { useUiText } from "@/components/ui-locale";
+ import { useEffect, useRef, useState } from "react";
+ import {
+ 	AUTH_KEYS,
+@@ -382,6 +383,7 @@ export function KeysSection({
+ }: {
+ 	initialRow?: string;
+ }) {
++	const t = useUiText();
+ 	const [statuses, setStatuses] = useState<AuthKeyStatus[] | null>(null);
+ 	const [providers, setProviders] = useState<ProviderKeyInfo[] | undefined>(undefined);
+ 	const [loading, setLoading] = useState(true);
+@@ -488,7 +490,7 @@ export function KeysSection({
+ 	}
+ 
+ 	if (loading || statuses === null) {
+-		return <p className="px-6 py-5 text-xs text-muted-foreground/70">Loading keys…</p>;
++		return <p className="px-6 py-5 text-xs text-muted-foreground/70">{t("Loading keys…")}</p>;
+ 	}
+ 
+ 	const { providerRows, toolRows, unknownRows, addable } = classifyKeys(statuses, providers);
+@@ -504,7 +506,7 @@ export function KeysSection({
+ 
+ 	return (
+ 		<div ref={editorScopeRef} className="contents">
+-			<SettingsGroup label="Model API keys" testid="group-provider-keys">
++			<SettingsGroup label={t("Model API keys")} testid="group-provider-keys">
+ 				{providerRows.map((status) => (
+ 					<KeyTableRow
+ 						key={status.id}
+@@ -591,11 +593,11 @@ export function KeysSection({
+ 				</div>}
+ 			</SettingsGroup>
+ 
+-			<SettingsGroup label="Subscriptions" testid="group-subscriptions">
++			<SettingsGroup label={t("Subscriptions")} testid="group-subscriptions">
+ 				<SubscriptionConnections />
+ 			</SettingsGroup>
+ 
+-			<SettingsGroup label="External CLI" testid="group-external-cli">
++			<SettingsGroup label={t("External CLI")} testid="group-external-cli">
+ 				<ClaudeCodeInstallationStatus />
+ 			</SettingsGroup>
+ 
+@@ -702,6 +704,7 @@ function AddProviderEditor({
+ /** One donor editor for first setup and Settings; setup omits offline pin and
+  * disconnect controls, while authentication/revisions/manual IDs stay identical. */
+ export function CustomEndpointSetup({ onSaved }: { onSaved: () => void | Promise<void> }) {
++	const t = useUiText();
+ 	const [status, setStatus] = useState<CustomStatus | null>(null);
+ 	const [error, setError] = useState(false);
+ 	async function reload() {
+@@ -709,7 +712,7 @@ export function CustomEndpointSetup({ onSaved }: { onSaved: () => void | Promise
+ 		catch { setError(true); }
+ 	}
+ 	useEffect(() => { void reload(); }, []);
+-	if (!status || error) return <div className="text-xs">{error ? "Unable to load custom configuration." : "Loading custom configuration…"}{error && <button onClick={() => void reload()}>Retry</button>}</div>;
++	if (!status || error) return <div className="text-xs">{error ? t("Unable to load custom configuration.") : t("Loading custom configuration…")}{error && <button onClick={() => void reload()}>{t("Retry")}</button>}</div>;
+ 	return <CustomEndpointEditor key={status.revision} setup revision0={status.revision} authMode0={status.authMode} keySource0={status.keySource} keyReuseRequired0={status.keyReuseRequired} baseUrl0={status.baseUrl} keyPresent={status.keyPresent} models={status.models} overrides={status.overrides} manualModels0={status.manualModels} onSaved={onSaved} onPinsSaved={reload} onReload={reload} onCancel={reload} />;
+ }
+ 
+diff --git a/components/ui-locale.tsx b/components/ui-locale.tsx
+index c9b7c06..e772ae1 100644
+--- a/components/ui-locale.tsx
++++ b/components/ui-locale.tsx
+@@ -103,7 +103,34 @@ const russian = {
+ 	"Browse": "Открыть каталог",
+ 	"Uninstall": "Удалить",
+ 	"Disable the plugin before uninstalling": "Отключите плагин перед удалением",
+-	"Uninstall the build and keep its saved data": "Удалить плагин и сохранить его данные"
++	"Uninstall the build and keep its saved data": "Удалить плагин и сохранить его данные",
++	"Models": "Модели",
++	"Retry": "Повторить",
++	"Concurrent worker requests": "Параллельные запросы фоновых агентов",
++	"Tools": "Инструменты",
++	"Graph tools": "Инструменты графа",
++	"graph tools": "Инструменты графа",
++	"Quizzing": "Проверка знаний",
++	"Quizzing mechanics": "Формат проверки знаний",
++	"File access": "Доступ к файлам",
++	"Restrict to listed folders": "Ограничить доступ указанными папками",
++	"Allowed folder path": "Путь к разрешённой папке",
++	"Absolute path or ~/folder": "Абсолютный путь или ~/папка",
++	"Add folder": "Добавить папку",
++	"Remove": "Удалить",
++	"Search engine": "Поисковая система",
++	"Context": "Контекст",
++	"Compaction threshold": "Порог сжатия контекста",
++	"Include reasoning in token estimates (OpenAI Responses only)": "Учитывать рассуждения при подсчёте токенов (только OpenAI Responses)",
++	"System prompts": "Системные инструкции",
++	"Use the switch to choose between the default and your saved override.": "Переключатель выбирает стандартную или сохранённую инструкцию.",
++	"Couldn't load prompt segments.": "Не удалось загрузить части инструкции.",
++	"Loading keys…": "Загрузка ключей…",
++	"Model API keys": "Ключи API моделей",
++	"Subscriptions": "Подписки",
++	"External CLI": "Внешние инструменты CLI",
++	"Unable to load custom configuration.": "Не удалось загрузить настройки подключения.",
++	"Loading custom configuration…": "Загрузка настроек подключения…"
+ } as const;
+ 
+ type UiLocale = "en" | "ru";

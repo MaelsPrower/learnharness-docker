@@ -1,0 +1,523 @@
+diff --git a/components/settings/appearance-section.tsx b/components/settings/appearance-section.tsx
+index 897e31e..360604a 100644
+--- a/components/settings/appearance-section.tsx
++++ b/components/settings/appearance-section.tsx
+@@ -31,6 +31,7 @@
+  * themes.ts effectiveColors is the one place they merge.
+  */
+ 
++import { useUiText } from "@/components/ui-locale";
+ import { useEffect, useRef, useState } from "react";
+ import {
+ 	DISCLOSURE_KINDS,
+@@ -69,6 +70,7 @@ export function transcriptWidthLabel(rem: number | null): string {
+  * native `change` (release / keyboard step) — not one write per tick.
+  */
+ function TranscriptWidthSlider({ value, onCommit }: { value: number | null; onCommit: (rem: number | null) => void }) {
++	const t = useUiText();
+ 	const position = value ?? TRANSCRIPT_FULL_POSITION;
+ 	const [draft, setDraft] = useState(position);
+ 	const inputRef = useRef<HTMLInputElement>(null);
+@@ -91,7 +93,7 @@ function TranscriptWidthSlider({ value, onCommit }: { value: number | null; onCo
+ 			<input
+ 				ref={inputRef}
+ 				type="range"
+-				aria-label="Transcript width"
++				aria-label={t("Transcript width")}
+ 				aria-valuetext={transcriptWidthLabel(draftRem)}
+ 				data-testid="input-transcript-width"
+ 				min={TRANSCRIPT_WIDTH_MIN_REM}
+@@ -255,6 +257,7 @@ export function AppearanceSection({
+ 	/** PUT the whole appearance section; the page re-applies on success. */
+ 	onSectionChange: (next: AppearanceSettings) => boolean | Promise<boolean>;
+ }) {
++	const t = useUiText();
+ 	const { appearance: resolved, activeTheme, colors, themes, refreshThemes } = useAppearance();
+ 	const md = appearance?.mdRendering;
+ 
+@@ -383,9 +386,9 @@ export function AppearanceSection({
+ 					))}
+ 				</div>
+ 			</div>
+-			<p className="mt-5 mb-2 text-xs uppercase tracking-widest text-muted-foreground">Typography</p>
++			<p className="mt-5 mb-2 text-xs uppercase tracking-widest text-muted-foreground">{t("Typography")}</p>
+ 			<SettingsRow
+-				label="Reading font"
++				label={t("Reading font")}
+ 				hint={`Empty = ${DEFAULT_READING_FONT}`}
+ 				testid="row-font"
+ 			>
+@@ -400,7 +403,7 @@ export function AppearanceSection({
+ 						const triggerButton = (
+ 							<SettingsMenuTrigger
+ 								value={appearance?.fontFamily || DEFAULT_READING_FONT}
+-								aria-label="Reading font"
++								aria-label={t("Reading font")}
+ 								aria-expanded={fontMenuOpen}
+ 								data-testid="font-trigger"
+ 								onClick={openFontMenu}
+@@ -410,7 +413,7 @@ export function AppearanceSection({
+ 						return fontMenuOpen ? (
+ 							triggerButton
+ 						) : (
+-							<Hint label="Choose from your installed fonts" side="left">
++							<Hint label={t("Choose from your installed fonts")} side="left">
+ 								{triggerButton}
+ 							</Hint>
+ 						);
+@@ -441,7 +444,7 @@ export function AppearanceSection({
+ 					)}
+ 				</span>
+ 			</SettingsRow>
+-			<SettingsRow label="Reading font size" hint={`${resolved.proseFontSize}px`} testid="row-prose-size">
++			<SettingsRow label={t("Reading font size")} hint={`${resolved.proseFontSize}px`} testid="row-prose-size">
+ 				<CommitInput
+ 					type="number"
+ 					value={String(appearance?.proseFontSize ?? "")}
+@@ -461,28 +464,28 @@ export function AppearanceSection({
+ 					}}
+ 				/>
+ 			</SettingsRow>
+-			<SettingsRow label="Code ligatures" testid="row-code-ligatures">
++			<SettingsRow label={t("Code ligatures")} testid="row-code-ligatures">
+ 				<Toggle
+ 					checked={resolved.codeLigatures}
+-					label="Code ligatures"
++					label={t("Code ligatures")}
+ 					onChange={(on) => onSectionChange({ ...appearance, codeLigatures: on })}
+ 				/>
+ 			</SettingsRow>
+-			<SettingsRow label="Session names in serif" testid="row-session-serif">
++			<SettingsRow label={t("Session names in serif")} testid="row-session-serif">
+ 				<Toggle
+ 					checked={appearance?.sessionNameSerif ?? true}
+-					label="session names serif"
++					label={t("session names serif")}
+ 					onChange={(on) => onSectionChange({ ...appearance, sessionNameSerif: on })}
+ 				/>
+ 			</SettingsRow>
+-			<SettingsRow label="Compact session list" testid="row-compact-session-list">
++			<SettingsRow label={t("Compact session list")} testid="row-compact-session-list">
+ 				<Toggle
+ 					checked={resolved.compactSessionList}
+-					label="Compact session list"
++					label={t("Compact session list")}
+ 					onChange={(on) => onSectionChange({ ...appearance, compactSessionList: on })}
+ 				/>
+ 			</SettingsRow>
+-			<SettingsRow label="Heading weight" hint={`${resolved.mdRendering.headingWeight}`} testid="row-heading-weight">
++			<SettingsRow label={t("Heading weight")} hint={`${resolved.mdRendering.headingWeight}`} testid="row-heading-weight">
+ 				<CommitInput
+ 					type="number"
+ 					value={String(md?.headingWeight ?? "")}
+@@ -504,17 +507,17 @@ export function AppearanceSection({
+ 					}}
+ 				/>
+ 			</SettingsRow>
+-			<SettingsRow label="Transcript width" testid="row-transcript-width">
++			<SettingsRow label={t("Transcript width")} testid="row-transcript-width">
+ 				<TranscriptWidthSlider
+ 					value={resolved.transcriptMaxWidth}
+ 					// Full = absence (the unset representation for numbers).
+ 					onCommit={(rem) => { void onSectionChange({ ...appearance, transcriptMaxWidth: rem ?? undefined }); }}
+ 				/>
+ 			</SettingsRow>
+-			<SettingsRow label="Adapt question layout" testid="row-adaptive-questions">
++			<SettingsRow label={t("Adapt question layout")} testid="row-adaptive-questions">
+ 				<Toggle
+ 					checked={resolved.adaptiveQuestions}
+-					label="Adapt question layout"
++					label={t("Adapt question layout")}
+ 					onChange={(on) => onSectionChange({ ...appearance, adaptiveQuestions: on })}
+ 				/>
+ 			</SettingsRow>
+@@ -523,10 +526,11 @@ export function AppearanceSection({
+ }
+ 
+ export function StartExpandedSwitches({ onToggle }: { onToggle: (kind: DisclosureKind) => void }) {
++	const t = useUiText();
+ 	const { appearance } = useAppearance();
+ 	return (
+ 		<>
+-			<p className="mt-5 mb-2 text-xs uppercase tracking-widest text-muted-foreground">Start expanded</p>
++			<p className="mt-5 mb-2 text-xs uppercase tracking-widest text-muted-foreground">{t("Start expanded")}</p>
+ 			{DISCLOSURE_KINDS.map((kind) => (
+ 				<SettingsRow key={kind} label={DISCLOSURES[kind].label} testid={`row-expand-${kind}`}>
+ 					<Toggle
+@@ -547,6 +551,7 @@ export function GraphSection({
+ 	graph: GraphSettings | undefined;
+ 	onSectionChange: (next: GraphSettings) => boolean | Promise<boolean>;
+ }) {
++	const t = useUiText();
+ 	// Wave 7 collapse (owner ruling 2026-09-23): the section is the MASTER
+ 	// SWITCH — the embedding/clustering/labeling rungs are gone; clustering
+ 	// is the free birth-session partition derived on read, labels ARE session
+@@ -567,10 +572,10 @@ export function GraphSection({
+ 			    switch below arrived: off ≠ no graph, off = the graph stops
+ 			    growing. The testid keeps the old name's shape (row-enabled) so
+ 			    this stays one rename, not a test re-pin. */}
+-			<SettingsRow label="Extraction" hint="Off = the graph stops growing" testid="graph-row-enabled">
++			<SettingsRow label={t("Extraction")} hint={t("Off = the graph stops growing")} testid="graph-row-enabled">
+ 				<Toggle
+ 					checked={graph?.enabled ?? true}
+-					label="extraction enabled"
++					label={t("extraction enabled")}
+ 					onChange={(on) =>
+ 						// Compose, never replace-whole (the section PUT is, but the
+ 					// row must not drop its sibling field — fixed with the budget
+@@ -583,15 +588,15 @@ export function GraphSection({
+ 			    round): display-only. Off = the home shows the chains view
+ 			    instead of the canvas. The ledgers, the pipeline, everything
+ 			    data keeps working — that is the extraction switch above. */}
+-			<SettingsRow label="Graph rendering" hint="Off = home shows the chains view" testid="graph-row-rendering">
++			<SettingsRow label={t("Graph rendering")} hint={t("Off = home shows the chains view")} testid="graph-row-rendering">
+ 				<Toggle
+ 					checked={graph?.rendering ?? true}
+-					label="graph rendering enabled"
++					label={t("graph rendering enabled")}
+ 					onChange={(on) => onSectionChange({ ...graph, rendering: on })}
+ 				/>
+ 			</SettingsRow>
+ 			<SettingsRow
+-				label="Extraction chunk budget"
++				label={t("Extraction chunk budget")}
+ 				hint={`${resolved.extractionChunkTokens} tok`}
+ 				testid="graph-row-chunk-tokens"
+ 			>
+diff --git a/components/settings/keyboard-section.tsx b/components/settings/keyboard-section.tsx
+index 2f9bfcc..34954e9 100644
+--- a/components/settings/keyboard-section.tsx
++++ b/components/settings/keyboard-section.tsx
+@@ -16,6 +16,7 @@
+  * Existing core-to-core rebinding behavior is unchanged.
+  */
+ 
++import { useUiText } from "@/components/ui-locale";
+ import { useEffect, useRef, useState } from "react";
+ import { useOptionalInteractionLayers } from "../interaction-layers";
+ import { isInteractionScopeEligible } from "../plugin-input-focus";
+@@ -55,6 +56,7 @@ export function nextOverrides(
+ }
+ 
+ export function KeyboardSection() {
++	const t = useUiText();
+ 	const controller = useOptionalInteractionLayers();
+ 	const rootRef = useRef<HTMLDivElement>(null);
+ 	const [overrides, setOverrides] = useState<KeymapOverrides>({});
+@@ -145,7 +147,7 @@ export function KeyboardSection() {
+ 													onClick={() => setRebinding(null)}
+ 													className="text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
+ 												>
+-													Cancel
++													{t("Cancel")}
+ 												</button>
+ 											) : (
+ 												<>
+@@ -155,7 +157,7 @@ export function KeyboardSection() {
+ 														data-testid={`kbd-rebind-${def.id}`}
+ 														className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+ 													>
+-														Rebind
++														{t("Rebind")}
+ 													</button>
+ 													{overridden(def.id) && (
+ 														<button
+@@ -164,7 +166,7 @@ export function KeyboardSection() {
+ 															data-testid={`kbd-reset-${def.id}`}
+ 															className="text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
+ 														>
+-															Reset
++															{t("Reset")}
+ 														</button>
+ 													)}
+ 												</>
+@@ -183,16 +185,16 @@ export function KeyboardSection() {
+ 					hint={`${pluginShortcutScopeLabel(row)}${row.reason ? ` · Inactive: ${row.reason}` : ""}`} testid={`kbd-row-${row.id}`}>
+ 					<span className="flex items-center gap-2">
+ 						<kbd className="rounded-sm border border-border bg-muted px-1.5 py-0.5 font-ui text-xs">{rebinding === row.id ? "Press keys…" : row.binding ? formatBinding(row.binding) : "Unbound"}</kbd>
+-						{rebinding === row.id ? <button type="button" onClick={() => { setRebinding(null); setRebindError(null); }} className="text-xs text-muted-foreground">Cancel</button> : <>
+-							<button type="button" data-testid={`kbd-rebind-${row.id}`} onClick={() => beginRebind(row.id)} className="text-xs text-muted-foreground hover:underline">Rebind</button>
+-							{row.binding && <button type="button" data-testid={`kbd-clear-${row.id}`} onClick={() => { saveOverrides(nextOverrides(loadOverrides(), row.id, "")); setNonce(n => n + 1); }} className="text-xs text-muted-foreground hover:underline">Clear</button>}
+-							{overrides[row.id] !== undefined && <button type="button" data-testid={`kbd-reset-${row.id}`} onClick={() => { saveOverrides(nextOverrides(loadOverrides(), row.id, null)); setNonce(n => n + 1); }} className="text-xs text-muted-foreground hover:underline">Reset</button>}
++						{rebinding === row.id ? <button type="button" onClick={() => { setRebinding(null); setRebindError(null); }} className="text-xs text-muted-foreground">{t("Cancel")}</button> : <>
++							<button type="button" data-testid={`kbd-rebind-${row.id}`} onClick={() => beginRebind(row.id)} className="text-xs text-muted-foreground hover:underline">{t("Rebind")}</button>
++							{row.binding && <button type="button" data-testid={`kbd-clear-${row.id}`} onClick={() => { saveOverrides(nextOverrides(loadOverrides(), row.id, "")); setNonce(n => n + 1); }} className="text-xs text-muted-foreground hover:underline">{t("Clear")}</button>}
++							{overrides[row.id] !== undefined && <button type="button" data-testid={`kbd-reset-${row.id}`} onClick={() => { saveOverrides(nextOverrides(loadOverrides(), row.id, null)); setNonce(n => n + 1); }} className="text-xs text-muted-foreground hover:underline">{t("Reset")}</button>}
+ 						</>}
+ 					</span>
+ 				</SettingsRow>)}</div>
+ 			</div>)}
+ 			<div className="mt-1 flex items-center justify-between">
+-				<span className="text-xs text-muted-foreground/70">Stored on this device (lh:keymap) — overrides only.</span>
++				<span className="text-xs text-muted-foreground/70">{t("Stored on this device (lh:keymap) — overrides only.")}</span>
+ 				<button
+ 					type="button"
+ 					onClick={resetAll}
+diff --git a/components/settings/plugins-section.tsx b/components/settings/plugins-section.tsx
+index 5875f2f..d91b083 100644
+--- a/components/settings/plugins-section.tsx
++++ b/components/settings/plugins-section.tsx
+@@ -1,5 +1,6 @@
+ "use client";
+ 
++import { useUiText } from "@/components/ui-locale";
+ import { useState } from "react";
+ import { ChevronRight, ExternalLink, FolderOpen, RefreshCw, Shield } from "lucide-react";
+ import { usePlugins } from "@/components/plugins";
+@@ -13,15 +14,16 @@ import { communitySource } from "@/src/core";
+ export const PLUGIN_TRUST_WARNING = "Community plugins run unreviewed third-party code. They are not sandboxed and can read or change local files, including your chats and credentials, and make network requests.";
+ 
+ export function PluginsSection({ onOpenSettings, origin = "community" }: { onOpenSettings?: (pluginId: string) => void; origin?: "core" | "community" }) {
++	const t = useUiText();
+ 	const { manager, snapshot } = usePlugins();
+ 	const core = origin === "core";
+ 	const allowed = snapshot.communityEnabled === true;
+ 	const modeBusy = snapshot.loading || snapshot.communityChanging || (!allowed && (snapshot.refreshing || snapshot.plugins.some(plugin => plugin.busy)));
+ 	const plugins = snapshot.plugins.filter(plugin => plugin.info.origin === origin);
+-	const installed = snapshot.loading ? <p role="status" className="text-xs text-muted-foreground">Loading plugins…</p>
+-		: plugins.length === 0 ? <p className="text-xs text-muted-foreground">{core ? "No Core plugins available." : "No community plugins installed."}</p>
++	const installed = snapshot.loading ? <p role="status" className="text-xs text-muted-foreground">{t("Loading plugins…")}</p>
++		: plugins.length === 0 ? <p className="text-xs text-muted-foreground">{core ? t("No Core plugins available.") : t("No community plugins installed.")}</p>
+ 			: plugins.map(plugin => <PluginRow key={plugin.info.id} plugin={plugin} onSettings={() => onOpenSettings?.(plugin.info.id)} />);
+-	return <SettingsSection title={core ? "Core plugins" : "Community plugins"} testid={core ? "section-core-plugins" : "section-plugins"}>
++	return <SettingsSection title={core ? t("Core plugins") : t("Community plugins")} testid={core ? "section-core-plugins" : "section-plugins"}>
+ 		{snapshot.error && snapshot.error !== snapshot.communityModeError && <p role="alert" className="text-xs text-destructive">{snapshot.error}</p>}
+ 		{core ? installed : <div className="flex flex-col gap-3 [&>*:not(:last-child)]:border-b [&>*:not(:last-child)]:border-border/60 [&>*:not(:last-child)]:pb-4">
+ 			<div>
+@@ -30,22 +32,22 @@ export function PluginsSection({ onOpenSettings, origin = "community" }: { onOpe
+ 						label={<span className="flex items-center gap-2">{!allowed && <Shield aria-hidden="true" className="size-4 text-muted-foreground" />}Restricted mode</span>}
+ 						hint={allowed ? "Turn off community plugins without changing your saved choices." : "Community plugins are off."}>
+ 						<Button variant={allowed ? "outline" : "default"} type="button" disabled={!manager || modeBusy} onClick={() => void manager?.setCommunityEnabled(!allowed)}>
+-							{allowed ? "Turn on restricted mode" : "Exit restricted mode"}
++							{allowed ? t("Turn on restricted mode") : t("Exit restricted mode")}
+ 						</Button>
+ 					</PluginSettingsAction>
+ 					{!allowed && <div className="mt-3 space-y-1 border-t border-border/60 pt-3 font-prose text-sm leading-relaxed text-muted-foreground">
+ 						<p>{PLUGIN_TRUST_WARNING}</p>
+-						<p>Exiting restricted mode resumes any plugins you previously enabled.</p>
++						<p>{t("Exiting restricted mode resumes any plugins you previously enabled.")}</p>
+ 					</div>}
+ 				</div>
+-				{snapshot.communityModeError && <div role="alert" className="mt-2 space-y-2 text-xs text-destructive"><p>{snapshot.communityModeError}</p><Button variant="outline" size="sm" disabled={!manager || snapshot.communityChanging} onClick={() => void manager?.setCommunityEnabled(false)}>Retry saving Restricted mode</Button></div>}
++				{snapshot.communityModeError && <div role="alert" className="mt-2 space-y-2 text-xs text-destructive"><p>{snapshot.communityModeError}</p><Button variant="outline" size="sm" disabled={!manager || snapshot.communityChanging} onClick={() => void manager?.setCommunityEnabled(false)}>{t("Retry saving Restricted mode")}</Button></div>}
+ 				{(!allowed || snapshot.communityChanging) && snapshot.catalogOperation?.phase !== "success" && <CatalogOperationStatus operation={snapshot.catalogOperation} />}
+ 			</div>
+ 			{allowed && !snapshot.communityChanging && <BrowseControl onOpenSettings={onOpenSettings} />}
+ 			<div className="space-y-3" data-testid="plugin-authoring-help">
+-				<h3 className="text-xs uppercase tracking-widest text-muted-foreground">Build a plugin</h3>
+-				<PluginSettingsAction label="Authoring skill" hint="Download the authoring skill for your coding agent.">
+-					<Button variant="outline" size="sm" asChild><a href="/plugin-authoring/learnharness-plugins.zip" download={`learnharness-plugins-${process.env.LH_VERSION ?? "authoring"}.zip`} data-testid="download-plugin-authoring">Download authoring skill</a></Button>
++				<h3 className="text-xs uppercase tracking-widest text-muted-foreground">{t("Build a plugin")}</h3>
++				<PluginSettingsAction label={t("Authoring skill")} hint={t("Download the authoring skill for your coding agent.")}>
++					<Button variant="outline" size="sm" asChild><a href="/plugin-authoring/learnharness-plugins.zip" download={`learnharness-plugins-${process.env.LH_VERSION ?? "authoring"}.zip`} data-testid="download-plugin-authoring">{t("Download authoring skill")}</a></Button>
+ 				</PluginSettingsAction>
+ 				{allowed && <details data-testid="plugin-install-help" className="group font-prose text-sm text-muted-foreground">
+ 					<summary className="flex w-fit cursor-pointer list-none items-center gap-1 hover:text-foreground [&::-webkit-details-marker]:hidden"><ChevronRight aria-hidden="true" className="size-3 transition-transform group-open:rotate-90" /> Manual installation</summary>
+@@ -73,24 +75,25 @@ function PluginSettingsAction({ label, hint, children }: { label: React.ReactNod
+ }
+ 
+ function InstalledCommunityPlugins({ children }: { children: React.ReactNode }) {
++	const t = useUiText();
+ 	const { manager, snapshot } = usePlugins();
+ 	const openFolder = window.lh?.openPluginsFolder;
+ 	const [folderError, setFolderError] = useState(false);
+ 	return <div className="space-y-3" data-testid="group-installed-plugins">
+ 		<div className="flex items-center justify-between gap-2">
+-			<h3 className="text-xs uppercase tracking-widest text-muted-foreground">Installed plugins</h3>
++			<h3 className="text-xs uppercase tracking-widest text-muted-foreground">{t("Installed plugins")}</h3>
+ 			<div className="flex items-center gap-1">
+-				<Button variant="ghost" size="icon-sm" aria-label="Refresh plugins" title="Refresh plugins" aria-busy={snapshot.refreshing}
++				<Button variant="ghost" size="icon-sm" aria-label={t("Refresh plugins")} title={t("Refresh plugins")} aria-busy={snapshot.refreshing}
+ 					disabled={!manager || snapshot.refreshing || snapshot.plugins.some(plugin => plugin.busy)} onClick={() => void manager?.refresh()}>
+ 					<RefreshCw aria-hidden="true" className={snapshot.refreshing ? "animate-spin" : undefined} />
+ 				</Button>
+-				{openFolder && <Button variant="ghost" size="icon-sm" aria-label="Open plugins folder" title="Open plugins folder" onClick={() => {
++				{openFolder && <Button variant="ghost" size="icon-sm" aria-label={t("Open plugins folder")} title={t("Open plugins folder")} onClick={() => {
+ 					setFolderError(false);
+ 					void openFolder().catch(() => setFolderError(true));
+ 				}}><FolderOpen aria-hidden="true" /></Button>}
+ 			</div>
+ 		</div>
+-		{folderError && <p role="alert" className="font-prose text-sm text-destructive">Could not open the plugins folder.</p>}
++		{folderError && <p role="alert" className="font-prose text-sm text-destructive">{t("Could not open the plugins folder.")}</p>}
+ 		{snapshot.conflicts.map(conflict => <p role="alert" key={conflict.id} className="break-words font-prose text-sm text-destructive">{conflict.error}</p>)}
+ 		{children}
+ 	</div>;
+@@ -99,11 +102,12 @@ function InstalledCommunityPlugins({ children }: { children: React.ReactNode })
+ // Off removes this subtree, including the open intent, even when the change
+ // originated in another window. Operation status lives in the window manager.
+ function BrowseControl({ onOpenSettings }: { onOpenSettings?: (pluginId: string) => void }) {
++	const t = useUiText();
+ 	const { manager, snapshot } = usePlugins();
+ 	const [open, setOpen] = useState(false);
+ 	return <div className="space-y-3">
+-		<PluginSettingsAction label="Community catalog" hint="Find and install plugins made by the community.">
+-			<Button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>Browse</Button>
++		<PluginSettingsAction label={t("Community catalog")} hint={t("Find and install plugins made by the community.")}>
++			<Button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>{t("Browse")}</Button>
+ 		</PluginSettingsAction>
+ 		{open ? <CommunityPluginBrowser onClose={() => setOpen(false)} operation={snapshot.catalogOperation} onInstall={offer => void manager?.installFromCatalog(offer)} onUninstall={plugin => void manager?.uninstallFromCatalog(plugin.info)} onOpenSettings={id => { setOpen(false); onOpenSettings?.(id); }} />
+ 			: <CatalogOperationStatus operation={snapshot.catalogOperation} />}
+@@ -111,6 +115,7 @@ function BrowseControl({ onOpenSettings }: { onOpenSettings?: (pluginId: string)
+ }
+ 
+ function PluginRow({ plugin, onSettings }: { plugin: FrontendPlugin; onSettings: () => void }) {
++	const t = useUiText();
+ 	const { info } = plugin;
+ 	const { manager, snapshot } = usePlugins();
+ 	const name = info.manifest?.name ?? info.id;
+@@ -120,7 +125,7 @@ function PluginRow({ plugin, onSettings }: { plugin: FrontendPlugin; onSettings:
+ 		{community && info.repository && <Button asChild variant="ghost" size="icon-sm">
+ 			<a href={communitySource(info.repository)} target="_blank" rel="noreferrer" aria-label={`Catalog source for ${name}: ${info.repository}`} title={info.repository}><ExternalLink aria-hidden="true" /></a>
+ 		</Button>}
+-		{community && info.repository && <Button variant="outline" size="sm" aria-label={`Uninstall ${name}`} title={info.enabled ? "Disable the plugin before uninstalling" : "Uninstall the build and keep its saved data"} disabled={!manager || !snapshot.catalogUninstallableIds?.includes(info.id) || snapshot.catalogOperation?.phase === "pending" || plugin.busy} onClick={() => void manager?.uninstallFromCatalog(info)}>Uninstall</Button>}
++		{community && info.repository && <Button variant="outline" size="sm" aria-label={`Uninstall ${name}`} title={info.enabled ? t("Disable the plugin before uninstalling") : t("Uninstall the build and keep its saved data")} disabled={!manager || !snapshot.catalogUninstallableIds?.includes(info.id) || snapshot.catalogOperation?.phase === "pending" || plugin.busy} onClick={() => void manager?.uninstallFromCatalog(info)}>{t("Uninstall")}</Button>}
+ 		<PluginEnableControls plugin={plugin} onSettings={onSettings} />
+ 	</div>;
+ 	const description = info.manifest?.description;
+diff --git a/components/settings/update-settings.tsx b/components/settings/update-settings.tsx
+index 71b948d..7520191 100644
+--- a/components/settings/update-settings.tsx
++++ b/components/settings/update-settings.tsx
+@@ -1,5 +1,6 @@
+ "use client";
+ 
++import { useUiText } from "@/components/ui-locale";
+ import { useEffect, useState } from "react";
+ import { Button } from "@/components/ui/button";
+ import { BrailleSpinner } from "@/components/braille-spinner";
+@@ -68,6 +69,7 @@ export function UpdateSettings({
+ 	version?: string;
+ 	homepage?: string;
+ }) {
++	const t = useUiText();
+ 	const { state, failed } = useUpdateState();
+ 	const [checkFailed, setCheckFailed] = useState(false);
+ 	useEffect(() => setCheckFailed(false), [state]);
+@@ -90,22 +92,22 @@ export function UpdateSettings({
+ 					<>
+ 						{status && <span className="block" role="status" data-testid="update-status">{status}</span>}
+ 						{active && <span className="block">{MANUAL_UPDATE_HINT}</span>}
+-						{releaseNotes && <a href={releaseNotes} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-foreground hover:underline" data-testid="release-notes">Release notes</a>}
++						{releaseNotes && <a href={releaseNotes} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:text-foreground hover:underline" data-testid="release-notes">{t("Release notes")}</a>}
+ 					</>
+ 				}
+ 			>
+ 				{active && (state.status === "downloaded" ? (
+-					<Button type="button" size="xs" className="cursor-pointer" data-testid="update-restart" onClick={() => window.lh?.installUpdate?.()}>Restart</Button>
++					<Button type="button" size="xs" className="cursor-pointer" data-testid="update-restart" onClick={() => window.lh?.installUpdate?.()}>{t("Restart")}</Button>
+ 				) : (
+ 					<Button type="button" size="xs" variant="outline" className="cursor-pointer disabled:cursor-not-allowed" data-testid="update-check" disabled={busy} aria-busy={busy} onClick={check}>
+-						{busy && <BrailleSpinner label={state.status === "downloading" ? "Downloading update" : "Checking for updates"} />}
+-						Check for updates
++						{busy && <BrailleSpinner label={state.status === "downloading" ? t("Downloading update") : t("Checking for updates")} />}
++						{t("Check for updates")}
+ 					</Button>
+ 				))}
+ 			</SettingsRow>
+ 			{active && (
+-				<SettingsRow label="Automatic updates" hint={AUTO_UPDATE_HINT} testid="row-auto-update">
+-					<Toggle checked={autoUpdate} label="auto update" onChange={onAutoUpdateChange} />
++				<SettingsRow label={t("Automatic updates")} hint={AUTO_UPDATE_HINT} testid="row-auto-update">
++					<Toggle checked={autoUpdate} label={t("auto update")} onChange={onAutoUpdateChange} />
+ 				</SettingsRow>
+ 			)}
+ 		</>
+diff --git a/components/ui-locale.tsx b/components/ui-locale.tsx
+index be078ef..c9b7c06 100644
+--- a/components/ui-locale.tsx
++++ b/components/ui-locale.tsx
+@@ -50,7 +50,60 @@ const russian = {
+ 	"Preparing question…": "Подготовка вопроса…",
+ 	"Question unavailable": "Вопрос недоступен",
+ 	"Dismiss question": "Закрыть вопрос",
+-	"Could not sync the saved session.": "Не удалось синхронизировать сохранённую сессию."
++	"Could not sync the saved session.": "Не удалось синхронизировать сохранённую сессию.",
++	"Transcript width": "Ширина переписки",
++	"Typography": "Типографика",
++	"Reading font": "Шрифт текста",
++	"Choose from your installed fonts": "Выбрать установленный шрифт",
++	"Reading font size": "Размер шрифта текста",
++	"Code ligatures": "Лигатуры в коде",
++	"Session names in serif": "Названия сессий шрифтом с засечками",
++	"session names serif": "Названия сессий шрифтом с засечками",
++	"Compact session list": "Компактный список сессий",
++	"Heading weight": "Насыщенность заголовков",
++	"Adapt question layout": "Адаптивное расположение вопросов",
++	"Start expanded": "Разворачивать сразу",
++	"Extraction": "Извлечение знаний",
++	"Off = the graph stops growing": "Если отключить, граф перестанет пополняться",
++	"extraction enabled": "Извлечение знаний",
++	"Graph rendering": "Отображение графа",
++	"Off = home shows the chains view": "Если отключить, на главной будут цепочки",
++	"graph rendering enabled": "Отображение графа",
++	"Extraction chunk budget": "Лимит токенов на фрагмент",
++	"Cancel": "Отмена",
++	"Rebind": "Назначить",
++	"Clear": "Очистить",
++	"Reset": "Сбросить",
++	"Stored on this device (lh:keymap) — overrides only.": "На этом устройстве сохраняются только изменённые сочетания (lh:keymap).",
++	"Release notes": "Примечания к выпуску",
++	"Restart": "Перезапустить",
++	"Check for updates": "Проверить обновления",
++	"Automatic updates": "Автоматические обновления",
++	"auto update": "Автоматические обновления",
++	"Downloading update": "Загрузка обновления",
++	"Checking for updates": "Проверка обновлений",
++	"Dismiss update notification": "Закрыть уведомление об обновлении",
++	"Loading plugins…": "Загрузка плагинов…",
++	"No Core plugins available.": "Встроенные плагины недоступны.",
++	"No community plugins installed.": "Плагины сообщества не установлены.",
++	"Turn on restricted mode": "Включить ограниченный режим",
++	"Exit restricted mode": "Выйти из ограниченного режима",
++	"Exiting restricted mode resumes any plugins you previously enabled.": "После выхода из ограниченного режима снова заработают ранее включённые плагины.",
++	"Retry saving Restricted mode": "Повторить сохранение ограниченного режима",
++	"Build a plugin": "Создание плагина",
++	"Authoring skill": "Инструкция по разработке",
++	"Download the authoring skill for your coding agent.": "Скачайте инструкцию для агента разработки.",
++	"Download authoring skill": "Скачать инструкцию",
++	"Installed plugins": "Установленные плагины",
++	"Refresh plugins": "Обновить список плагинов",
++	"Open plugins folder": "Открыть папку плагинов",
++	"Could not open the plugins folder.": "Не удалось открыть папку плагинов.",
++	"Community catalog": "Каталог сообщества",
++	"Find and install plugins made by the community.": "Найдите и установите плагины сообщества.",
++	"Browse": "Открыть каталог",
++	"Uninstall": "Удалить",
++	"Disable the plugin before uninstalling": "Отключите плагин перед удалением",
++	"Uninstall the build and keep its saved data": "Удалить плагин и сохранить его данные"
+ } as const;
+ 
+ type UiLocale = "en" | "ru";
+diff --git a/components/update-banner.tsx b/components/update-banner.tsx
+index 59aedfa..eca8a7d 100644
+--- a/components/update-banner.tsx
++++ b/components/update-banner.tsx
+@@ -11,11 +11,13 @@
+  * still installs on quit (autoInstallOnAppQuit) or via Settings.
+  */
+ 
++import { useUiText } from "@/components/ui-locale";
+ import { useState } from "react";
+ import { XIcon } from "lucide-react";
+ import { useUpdateState } from "@/components/settings/update-settings.tsx";
+ 
+ export default function UpdateBanner() {
++	const t = useUiText();
+ 	const { state: ready } = useUpdateState();
+ 	const [dismissedVersion, setDismissedVersion] = useState<string | null>();
+ 	if (ready?.status !== "downloaded" || ready.version === dismissedVersion) return null;
+@@ -33,11 +35,11 @@ export default function UpdateBanner() {
+ 				onClick={() => window.lh?.installUpdate?.()}
+ 				className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium transition-colors hover:bg-accent/80"
+ 			>
+-				Restart
++				{t("Restart")}
+ 			</button>
+ 			<button
+ 				type="button"
+-				aria-label="Dismiss update notification"
++				aria-label={t("Dismiss update notification")}
+ 				onClick={() => setDismissedVersion(ready.version)}
+ 				className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ 			>
