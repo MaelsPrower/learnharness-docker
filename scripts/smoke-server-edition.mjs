@@ -135,8 +135,10 @@ try {
     });
     await page.goto(base, { waitUntil: 'domcontentloaded' });
     assert.equal(await page.$eval('html', element => element.lang), 'ru');
-    await page.waitForSelector('[placeholder="Что хотите изучить?"]', { visible: true });
-    assert.ok(await page.$eval('body', element => element.textContent.includes('Граф знаний')), 'Russian graph heading is visible');
+    const teaching = await page.waitForSelector('[data-testid="new-session"]', { visible: true });
+    assert.equal(await teaching.evaluate(element => element.getAttribute('title')), 'Обучение');
+    const practice = await page.waitForSelector('[data-testid="new-session-practice"]', { visible: true });
+    assert.equal(await practice.evaluate(element => element.getAttribute('title')), 'Практика');
     await page.goto(`${base}/chat/${chat.id}`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => document.body.textContent.includes('Какую тему вы хотите изучить?'));
     assert.equal(await page.$('[data-testid="setup-dialog"]'), null);
