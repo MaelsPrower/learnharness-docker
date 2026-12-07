@@ -232,6 +232,13 @@ Trivy обнаружил 75 HIGH и 1 CRITICAL по пакетам, 34 уник�
 `2.12.7+dfsg+really2.9.14-2.1+deb13u3`. Отчёт и SBOM сохранены в
 `docker-check-evidence`. Проверка безопасности остаётся красной.
 
+Симуляция APT на закреплённой базе Debian 13 подтвердила, что и
+`chromium`, и `chromium-headless-shell` устанавливают затронутую
+версию libxml2 через Mesa и LLVM. У полной сборки дополнительно есть
+цепочка через shared-mime-info. Замена Chromium на headless-shell
+сама по себе не закрывает CVE. Chromium сохранён для функций, которым
+нужен локальный браузер.
+
 ## Блокеры приёмки и публикации
 
 1. Выполнить GitHub-hosted Linux amd64 CI на итоговом commit и разобраться с красными gates.
