@@ -1,0 +1,12 @@
+services:
+  learnharness:
+    image: ghcr.io/maelsprower/learnharness-mvp:mvp-6b0e88f
+    platform: linux/amd64
+    init: true
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - learnharness-data:/data
+
+volumes:
+  learnharness-data:

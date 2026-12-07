@@ -4,6 +4,7 @@ on:
     branches: [mvp-image-6b0e88f]
 permissions:
   contents: read
+  packages: write
 jobs:
   image:
     runs-on: ubuntu-24.04
@@ -21,15 +22,15 @@ jobs:
           load: true
           tags: learnharness:mvp-6b0e88f
           build-args: SOURCE_REVISION=6b0e88ffdc6c29a66a3eceeec4d45bff4ee897b8
-      - name: Smoke test and archive
+      - name: Smoke test
         run: |
           node scripts/check-docker-image.mjs learnharness:mvp-6b0e88f .build/mvp-evidence 6b0e88ffdc6c29a66a3eceeec4d45bff4ee897b8
-          docker save learnharness:mvp-6b0e88f | gzip -1 > learnharness-mvp-6b0e88f-amd64.tar.gz
-          sha256sum learnharness-mvp-6b0e88f-amd64.tar.gz > learnharness-mvp-6b0e88f-amd64.tar.gz.sha256
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: learnharness-mvp-6b0e88f-amd64
-          path: learnharness-mvp-6b0e88f-amd64.tar.gz*
-          compression-level: 0
-          retention-days: 14
-          if-no-files-found: error
+      - name: Publish tested MVP image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          image=ghcr.io/maelsprower/learnharness-mvp:mvp-6b0e88f
+          docker tag learnharness:mvp-6b0e88f "$image"
+          docker push "$image"
+          docker buildx imagetools inspect "$image"
