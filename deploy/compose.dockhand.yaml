@@ -1,0 +1,90 @@
+# Dockhand stack template. Set the tested image digest and replace all placeholders.
+# For bcrypt hashes pasted below, replace each $ with $$ for Compose.
+name: learnharness
+x-learner: &learner
+  image: "ghcr.io/maelsprower/learnharness-mvp@sha256:REPLACE_WITH_CHECKED_DIGEST"
+  platform: linux/amd64
+  init: true
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  mem_limit: 4g
+  cpus: 3
+x-learner-env: &learner-env
+  LH_MANAGED_CONFIG: "true"
+  LH_DEFAULT_LOCALE: ru
+  LH_DEFAULT_LEARNING_LANGUAGE: ru
+  LH_CUSTOM_AUTH_MODE: api-key
+  LH_CUSTOM_BASE_URL: "https://provider.example/v1"
+  LH_MODEL_STRONG: "REPLACE_WITH_MODEL_ID"
+  LH_MODEL_CHEAP: "REPLACE_WITH_MODEL_ID"
+services:
+  gateway:
+    image: caddy:2.10.2-alpine
+    restart: unless-stopped
+    environment:
+      LH_FIRST_SITE: "learner-one.example.org"
+      LH_FIRST_USER: "learner-one"
+      LH_FIRST_PASSWORD_HASH: "REPLACE_WITH_FIRST_BCRYPT_HASH"
+      LH_SECOND_SITE: "learner-two.example.org"
+      LH_SECOND_USER: "learner-two"
+      LH_SECOND_PASSWORD_HASH: "REPLACE_WITH_SECOND_BCRYPT_HASH"
+    ports:
+      - "80:80"
+      - "443:443"
+    configs:
+      - source: gateway
+        target: /etc/caddy/Caddyfile
+    networks: [first, second]
+    volumes:
+      - gateway-data:/data
+  learner-first:
+    <<: *learner
+    environment:
+      <<: *learner-env
+      LH_ALLOWED_HOSTS: "learner-one.example.org"
+      CUSTOM_OPENAI_API_KEY: "REPLACE_WITH_FIRST_API_KEY"
+    networks: [first]
+    volumes:
+      - learner-first-data:/data
+  learner-second:
+    <<: *learner
+    environment:
+      <<: *learner-env
+      LH_ALLOWED_HOSTS: "learner-two.example.org"
+      CUSTOM_OPENAI_API_KEY: "REPLACE_WITH_SECOND_API_KEY"
+    networks: [second]
+    volumes:
+      - learner-second-data:/data
+configs:
+  gateway:
+    content: |
+      # One HTTPS origin and one volume per account. Publish only Caddy's ports.
+      # Keep each LearnHarness upstream on a private network and set its
+      # LH_ALLOWED_HOSTS to the corresponding public hostname.
+      {$$LH_FIRST_SITE} {
+        basic_auth {
+          {$$LH_FIRST_USER} {$$LH_FIRST_PASSWORD_HASH}
+        }
+
+        reverse_proxy learner-first:3000 {
+          header_up -Authorization
+        }
+      }
+
+      {$$LH_SECOND_SITE} {
+        basic_auth {
+          {$$LH_SECOND_USER} {$$LH_SECOND_PASSWORD_HASH}
+        }
+
+        reverse_proxy learner-second:3000 {
+          header_up -Authorization
+        }
+      }
+networks:
+  first:
+  second:
+volumes:
+  gateway-data:
+  learner-first-data:
+  learner-second-data:
