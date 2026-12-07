@@ -59,6 +59,7 @@ configs:
     content: |
       {
         admin off
+        default_sni {$$LH_LAN_HOST}
         auto_https disable_redirects
         skip_install_trust
       }
