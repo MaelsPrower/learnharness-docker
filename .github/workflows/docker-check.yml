@@ -54,6 +54,11 @@ jobs:
           set -o pipefail
           mkdir -p .build/docker-evidence
           bash scripts/check-docker-data-isolation.sh learnharness:docker-check | tee .build/docker-evidence/data-isolation.txt
+      - name: Verify HTTPS login against two LearnHarness containers
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          bash scripts/check-dockhand-gateway.sh learnharness:docker-check | tee .build/docker-evidence/gateway-check.txt
       - name: Install checksummed Trivy once with bounded download retries
         id: trivy
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
