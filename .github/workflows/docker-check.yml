@@ -75,6 +75,9 @@ jobs:
         run: |
           mkdir -p .build/docker-evidence
           df -h > .build/docker-evidence/disk-after.txt
+      - name: Summarize smoke and security evidence
+        if: always()
+        run: node scripts/summarize-docker-check.mjs .build/docker-evidence
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

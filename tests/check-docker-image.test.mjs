@@ -63,12 +63,21 @@ test('startup failure stays red, preserves diagnostics and still removes its con
 });
 
 test('SIGKILL and OOM cannot masquerade as graceful shutdown', async t => {
+  assert.doesNotThrow(() => assertStopped({ ...stoppedState(), ExitCode: 143 }));
+  assert.throws(() => assertStopped({ ...stoppedState(), ExitCode: 1 }), /unrelated exits/);
   assert.throws(() => assertStopped({ ...stoppedState(), OOMKilled: true }), /OOM/);
   const f = fixture(t, { stopped: { ExitCode: 137 } });
   await assert.rejects(f.run(), /forced SIGKILL/);
   assert.equal(f.report().passed, false);
   assert.equal(f.report().stoppedState.ExitCode, 137);
   assert.equal(f.calls.at(-1)[0], 'rm');
+});
+
+test('POSIX SIGTERM exit succeeds and preserves the actual signal status in evidence', async t => {
+  const f = fixture(t, { stopped: { ExitCode: 143 } });
+  const result = await f.run();
+  assert.equal(result.passed, true);
+  assert.equal(f.report().stoppedState.ExitCode, 143);
 });
 
 test('cleanup failure fails the check even after successful API and shutdown', async t => {

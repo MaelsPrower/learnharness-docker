@@ -13,6 +13,11 @@ draft PR https://github.com/MaelsPrower/learnharness-docker/pull/1. Резуль
 smoke и upload evidence. Для снятия отдельного Docker-блокера добавлен
 [Docker check без публикации](docker-check.md). Его результаты оцениваются отдельно
 от quality CI; наличие workflow ещё не доказывает прохождение image/scan/SBOM gates.
+Первый [Docker check #1](https://github.com/MaelsPrower/learnharness-docker/actions/runs/47817050101)
+уже собрал image и сохранил SBOM/scan evidence на GitHub-hosted runner. HTTP/runtime
+проверки прошли; исправлено ошибочное требование smoke exit code 0 вместо допустимого
+POSIX SIGTERM 143. Scan обнаружил 140 HIGH / 4 CRITICAL package findings (80 unique
+CVEs), 0 secrets и остаётся release blocker. Подробности и digest — в [отчёте](docker-check.md).
 
 Проверен [CI исходного PR commit 6e13d77](https://github.com/MaelsPrower/learnharness-docker/actions/runs/47752431377).
 Полный Linux regression: **5820 tests, 5816 pass, 0 fail, 4 skipped**. Production
