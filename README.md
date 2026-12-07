@@ -57,6 +57,9 @@ node scripts/smoke-server-edition.mjs .build/upstream/.next/standalone --browser
 патч останавливает подготовку. Тег проверяется относительно закреплённого commit.
 Windows-проверки полезны для разработки; целевой release gate — Linux amd64 на GitHub-hosted runner.
 
+Для PR отдельный [Docker check без публикации](docs/docker-check.md) собирает образ
+на GitHub-hosted runner, проверяет offline API/SIGTERM, запускает Trivy и сохраняет SBOM.
+
 Локальная Docker-сборка для разработчика:
 
 ```sh

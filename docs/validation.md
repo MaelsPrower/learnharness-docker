@@ -8,6 +8,12 @@ draft PR https://github.com/MaelsPrower/learnharness-docker/pull/1. Резуль
 
 ## Продолжение в Linux Cloud, 7 декабря
 
+Итоговый quality [CI commit 9535f39](https://github.com/MaelsPrower/learnharness-docker/actions/runs/47758440884)
+прошёл полностью: **5816 pass, 0 fail, 0 cancelled, 4 skipped**, включая оба browser
+smoke и upload evidence. Для снятия отдельного Docker-блокера добавлен
+[Docker check без публикации](docker-check.md). Его результаты оцениваются отдельно
+от quality CI; наличие workflow ещё не доказывает прохождение image/scan/SBOM gates.
+
 Проверен [CI исходного PR commit 6e13d77](https://github.com/MaelsPrower/learnharness-docker/actions/runs/47752431377).
 Полный Linux regression: **5820 tests, 5816 pass, 0 fail, 4 skipped**. Production
 dependency audits root/плагинов, typecheck, lint, production build, provider-runtime,

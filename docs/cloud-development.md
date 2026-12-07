@@ -20,6 +20,10 @@ Draft PR: https://github.com/MaelsPrower/learnharness-docker/pull/1
 Managed smoke прошли; последним упал upstream plugin Markdown browser smoke.
 Продолжение разбора и фактические новые результаты записываются в `docs/validation.md`.
 Следующая задача после закрытия browser gate — выполнить Docker gates.
+Для этого добавлен отдельный [Docker check](docker-check.md), автоматически
+запускаемый на GitHub-hosted runner для PR. Он не публикует образ; Candidate/Stable
+остаются отдельными workflow. Это позволяет продолжать проверки при Cloud Docker VFS
+и недостаточном локальном диске.
 Не ослаблять проверки для получения зелёного статуса. Production, секреты,
 Gatekeeper/Strata/SearXNG и `latest` не изменять. Стабильная публикация требует
 отдельного явного одобрения администратора.

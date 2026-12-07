@@ -1,0 +1,84 @@
+name: Docker check
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: docker-check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '26.14.0'
+      - run: node --test tests/*.test.mjs
+      - name: Record build environment
+        run: |
+          mkdir -p .build/docker-evidence
+          docker info > .build/docker-evidence/docker-info.txt
+          df -h > .build/docker-evidence/disk-before.txt
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Build Linux amd64 image locally
+        id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: learnharness:docker-check
+          build-args: SOURCE_REVISION=${{ github.sha }}
+      - name: Save build identity
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          BUILD_METADATA: ${{ steps.build.outputs.metadata }}
+          SOURCE_REVISION: ${{ github.sha }}
+        run: |
+          printf '%s\n' "$BUILD_METADATA" > .build/docker-evidence/build-metadata.json
+          printf '%s\n' "$SOURCE_REVISION" > .build/docker-evidence/source-revision.txt
+      - name: Check offline container and SIGTERM
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          SOURCE_REVISION: ${{ github.sha }}
+        run: node scripts/check-docker-image.mjs learnharness:docker-check .build/docker-evidence "$SOURCE_REVISION"
+      - name: Scan image for HIGH and CRITICAL vulnerabilities and secrets
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        with:
+          version: v0.69.3
+          image-ref: learnharness:docker-check
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          ignore-unfixed: 'false'
+          exit-code: '1'
+          format: json
+          output: .build/docker-evidence/trivy.json
+          timeout: 10m
+      - name: Generate CycloneDX SBOM even when a gate fails
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        with:
+          version: v0.69.3
+          image-ref: learnharness:docker-check
+          format: cyclonedx
+          output: .build/docker-evidence/sbom.cdx.json
+          timeout: 10m
+      - name: Record remaining disk space
+        if: always()
+        run: |
+          mkdir -p .build/docker-evidence
+          df -h > .build/docker-evidence/disk-after.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: docker-check-evidence
+          path: .build/docker-evidence
+          if-no-files-found: error
+          retention-days: 7
