@@ -48,6 +48,12 @@ jobs:
         env:
           SOURCE_REVISION: ${{ github.sha }}
         run: node scripts/check-docker-image.mjs learnharness:docker-check .build/docker-evidence "$SOURCE_REVISION"
+      - name: Verify isolation between instance data volumes
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          mkdir -p .build/docker-evidence
+          bash scripts/check-docker-data-isolation.sh learnharness:docker-check | tee .build/docker-evidence/data-isolation.txt
       - name: Install checksummed Trivy once with bounded download retries
         id: trivy
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

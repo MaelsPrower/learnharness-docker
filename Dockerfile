@@ -25,7 +25,12 @@ LABEL org.opencontainers.image.title="LearnHarness Server Edition" \
       org.learnharness.upstream.revision="0aecb368fd47d4ad679949664c581cff74f9cce2"
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 LH_DATA_DIR=/data/learning \
     LH_AUTH_FILE=/data/auth.json HOSTNAME=0.0.0.0 PORT=3000 CHROME_PATH=/usr/bin/chromium
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates chromium fonts-dejavu-core fonts-liberation \
+# The standalone server uses node directly. Keep npm and its bundled tar out
+# of the runtime filesystem, and pick up available Debian security updates.
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends ca-certificates chromium fonts-dejavu-core fonts-liberation \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /data/learning && chown -R node:node /data
 WORKDIR /app
