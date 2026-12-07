@@ -22,3 +22,4 @@
 0021-localize-provider-and-agent-settings.patch
 0022-localize-custom-provider-editor.patch
 0023-handle-search-status-unmount-in-browser-smoke.patch
+0024-localize-search-provider-status.patch
