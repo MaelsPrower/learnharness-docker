@@ -48,28 +48,32 @@ jobs:
         env:
           SOURCE_REVISION: ${{ github.sha }}
         run: node scripts/check-docker-image.mjs learnharness:docker-check .build/docker-evidence "$SOURCE_REVISION"
+      - name: Install checksummed Trivy once with bounded download retries
+        id: trivy
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          TRIVY_DIR: ${{ runner.temp }}/learnharness-trivy
+        run: |
+          mkdir -p "$TRIVY_DIR"
+          curl --fail --location --retry 3 --retry-all-errors --retry-delay 2 \
+            --connect-timeout 10 --max-time 90 \
+            https://github.com/aquasecurity/trivy/releases/download/v0.69.3/trivy_0.69.3_Linux-64bit.tar.gz \
+            --output "$TRIVY_DIR/trivy_0.69.3_Linux-64bit.tar.gz"
+          (cd "$TRIVY_DIR" && sha256sum --check "$GITHUB_WORKSPACE/config/trivy-linux-amd64.sha256" && tar -xzf trivy_0.69.3_Linux-64bit.tar.gz trivy)
+          "$TRIVY_DIR/trivy" --version | tee .build/docker-evidence/trivy-version.txt
+          cp config/trivy-linux-amd64.sha256 .build/docker-evidence/
+          echo "$TRIVY_DIR" >> "$GITHUB_PATH"
       - name: Scan image for HIGH and CRITICAL vulnerabilities and secrets
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
-        with:
-          version: v0.69.3
-          image-ref: learnharness:docker-check
-          scanners: vuln,secret
-          severity: HIGH,CRITICAL
-          ignore-unfixed: 'false'
-          exit-code: '1'
-          format: json
-          output: .build/docker-evidence/trivy.json
-          timeout: 10m
+        if: ${{ !cancelled() && steps.trivy.outcome == 'success' }}
+        run: |
+          trivy image --image-src docker --cache-dir "$RUNNER_TEMP/trivy-cache" --timeout 10m \
+            --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed=false --exit-code 1 \
+            --format json --output .build/docker-evidence/trivy.json learnharness:docker-check
       - name: Generate CycloneDX SBOM even when a gate fails
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
-        with:
-          version: v0.69.3
-          image-ref: learnharness:docker-check
-          format: cyclonedx
-          output: .build/docker-evidence/sbom.cdx.json
-          timeout: 10m
+        if: ${{ !cancelled() && steps.trivy.outcome == 'success' }}
+        run: |
+          trivy image --image-src docker --cache-dir "$RUNNER_TEMP/trivy-cache" --timeout 10m \
+            --format cyclonedx --output .build/docker-evidence/sbom.cdx.json learnharness:docker-check
       - name: Record remaining disk space
         if: always()
         run: |

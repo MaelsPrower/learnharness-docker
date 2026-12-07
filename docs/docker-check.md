@@ -26,6 +26,8 @@ Runner — GitHub-hosted Ubuntu 24.04, целевая платформа — Lin
    удаляются только созданный контейнер и его собственный anonymous data volume.
 5. Trivy 0.69.3 проверяет vulnerabilities и secrets. HIGH/CRITICAL, включая unfixed,
    дают ненулевой exit code. Исключения и `continue-on-error` не используются.
+   Release binary загружается один раз с ограниченным retry и проверяется по
+   закреплённому `config/trivy-linux-amd64.sha256`; installer из mutable `main` не исполняется.
 6. CycloneDX SBOM генерируется и при красном smoke/scan, если image build завершился.
    Общий workflow при этом остаётся красным.
 
@@ -37,6 +39,7 @@ Artifact `docker-check-evidence` сохраняется на 7 дней даже
 - `image-inspect.json`, `container-inspect.json`, `container-check.json`, `container.log`;
 - `trivy.json` и `sbom.cdx.json`;
 - `summary.md`: читаемый результат smoke, counts HIGH/CRITICAL/secrets и доступные fix versions;
+- `trivy-version.txt`, `trivy-linux-amd64.sha256`: версия и checksum инструмента;
 - Docker driver и свободное место runner до/после сборки.
 
 Если build не создал image, downstream smoke/scan/SBOM отсутствуют; один artifact
@@ -78,3 +81,11 @@ Critical записи первого scan: `CVE-2026-58016` (libglib2.0-0), `CVE
 указал fixed version для них. Следующая отдельная задача — исправление доступных
 обновлений и разбор remaining base-image findings/применимости по пакетам.
 До этого scan gate должен оставаться красным; публикация этим workflow невозможна.
+
+[Запуск #2](https://github.com/MaelsPrower/learnharness-docker/actions/runs/47818432487)
+подтвердил smoke PASS: те же пять routes, UID 1000, SIGTERM 143 за 52 ms, без OOM
+и cleanup errors. SBOM и summary сохранены, но Trivy scan не состоялся: установка
+бинарника через action завершилась curl timeout (exit 28) через 300 секунд.
+Отсутствие `trivy.json` правильно показано в summary как «scan is not confirmed».
+После этого установка заменена единственной checksummed release download с retry;
+security gate по findings не изменён.
