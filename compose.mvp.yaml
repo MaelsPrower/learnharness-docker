@@ -3,6 +3,17 @@ services:
     image: ghcr.io/maelsprower/learnharness-mvp:mvp-6b0e88f
     platform: linux/amd64
     init: true
+    environment:
+      LH_MANAGED_CONFIG: "true"
+      LH_DEFAULT_LEARNING_LANGUAGE: ru
+      LH_CUSTOM_BASE_URL: "${LH_CUSTOM_BASE_URL:?Set your OpenAI-compatible API URL}"
+      LH_CUSTOM_AUTH_MODE: api-key
+      CUSTOM_OPENAI_API_KEY: "${CUSTOM_OPENAI_API_KEY:?Set your API key}"
+      LH_MODEL_STRONG: "${LH_MODEL_STRONG:?Set your model ID}"
+      LH_MODEL_CHEAP: "${LH_MODEL_CHEAP:-${LH_MODEL_STRONG}}"
+      LH_MODEL_CONTEXT: "${LH_MODEL_CONTEXT:-8192}"
+      LH_MODEL_MAX_OUTPUT: "${LH_MODEL_MAX_OUTPUT:-4096}"
+      LH_MODEL_REASONING: off
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
