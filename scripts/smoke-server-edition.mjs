@@ -73,7 +73,7 @@ const env = {
   TEMP: home, TMP: home, HOME: home, USERPROFILE: home,
   NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1', HOSTNAME: '127.0.0.1', PORT: String(port),
   LH_DATA_DIR: path.join(home, 'learning'), LH_AUTH_FILE: path.join(home, 'auth.json'),
-  LH_MANAGED_CONFIG: 'true', LH_CUSTOM_BASE_URL: `http://127.0.0.1:${fakePort}/v1`, LH_CUSTOM_AUTH_MODE: 'api-key',
+  LH_DEFAULT_LOCALE: 'ru', LH_MANAGED_CONFIG: 'true', LH_CUSTOM_BASE_URL: `http://127.0.0.1:${fakePort}/v1`, LH_CUSTOM_AUTH_MODE: 'api-key',
   CUSTOM_OPENAI_API_KEY: 'synthetic-runtime-key', LH_MODEL_STRONG: 'synthetic-text', LH_MODEL_CHEAP: 'synthetic-text',
   LH_MODEL_CONTEXT: '65536', LH_MODEL_REASONING: 'off', LH_WORKER_CONCURRENCY: '1', LH_COMPACTION_THRESHOLD: '32768',
 };
@@ -133,6 +133,10 @@ try {
       const target = new URL(request.url());
       void (['http:', 'https:'].includes(target.protocol) && target.origin !== base ? request.abort() : request.continue());
     });
+    await page.goto(base, { waitUntil: 'domcontentloaded' });
+    assert.equal(await page.$eval('html', element => element.lang), 'ru');
+    await page.waitForSelector('[placeholder="Что хотите изучить?"]', { visible: true });
+    assert.ok(await page.$eval('body', element => element.textContent.includes('Граф знаний')), 'Russian graph heading is visible');
     await page.goto(`${base}/chat/${chat.id}`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => document.body.textContent.includes('Какую тему вы хотите изучить?'));
     assert.equal(await page.$('[data-testid="setup-dialog"]'), null);
