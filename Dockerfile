@@ -17,6 +17,7 @@ RUN npm run build \
 
 FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS runtime
 ARG SOURCE_REVISION=unknown
+ARG INSTALL_CHROMIUM=true
 LABEL org.opencontainers.image.title="LearnHarness Server Edition" \
       org.opencontainers.image.source="https://github.com/MaelsPrower/learnharness-docker" \
       org.opencontainers.image.revision=$SOURCE_REVISION \
@@ -29,7 +30,12 @@ ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 LH_DATA_DIR=/data/learning \
 # of the runtime filesystem, and pick up available Debian security updates.
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
-    && apt-get install -y --no-install-recommends ca-certificates chromium fonts-dejavu-core fonts-liberation \
+    && case "$INSTALL_CHROMIUM" in \
+         true) browser_packages="chromium fonts-dejavu-core fonts-liberation" ;; \
+         false) browser_packages="" ;; \
+         *) echo "INSTALL_CHROMIUM must be true or false" >&2; exit 1 ;; \
+       esac \
+    && apt-get install -y --no-install-recommends ca-certificates $browser_packages \
     && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /data/learning && chown -R node:node /data

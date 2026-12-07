@@ -9,6 +9,14 @@ concurrency:
   cancel-in-progress: true
 jobs:
   image:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - profile: chromium
+            install_chromium: 'true'
+          - profile: text
+            install_chromium: 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -34,7 +42,22 @@ jobs:
           load: true
           push: false
           tags: learnharness:docker-check
-          build-args: SOURCE_REVISION=${{ github.sha }}
+          build-args: |
+            SOURCE_REVISION=${{ github.sha }}
+            INSTALL_CHROMIUM=${{ matrix.install_chromium }}
+      - name: Verify the selected browser profile
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          INSTALL_CHROMIUM: ${{ matrix.install_chromium }}
+        run: |
+          docker run --rm --network none --entrypoint sh learnharness:docker-check -ec '
+            if [ "$1" = true ]; then
+              test -x /usr/bin/chromium
+            else
+              test ! -e /usr/bin/chromium
+              ! dpkg-query -W -f="\${db:Status-Status}" libxml2 2>/dev/null | grep -qx installed
+            fi
+          ' profile "$INSTALL_CHROMIUM"
       - name: Save build identity
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
@@ -96,7 +119,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: docker-check-evidence
+          name: docker-check-evidence-${{ matrix.profile }}
           path: .build/docker-evidence
           if-no-files-found: error
           retention-days: 7
