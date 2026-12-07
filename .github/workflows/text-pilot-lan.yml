@@ -20,14 +20,16 @@ jobs:
               -e 's/LH_MANAGED_CONFIG: "true"/LH_MANAGED_CONFIG: "false"/' \
               deploy/compose.lan.yaml > "$RUNNER_TEMP/compose.yaml"
           compose=(docker compose --env-file /dev/null -p lh-lan-smoke -f "$RUNNER_TEMP/compose.yaml")
-          trap '"${compose[@]}" down -v' EXIT
+          trap 'rc=$?; if [ "$rc" != 0 ]; then "${compose[@]}" logs --tail 30; fi; "${compose[@]}" down -v' EXIT
           "${compose[@]}" up -d --wait --wait-timeout 120
           port=$("${compose[@]}" port gateway 8443)
           "${compose[@]}" cp gateway:/data/caddy/pki/authorities/local/root.crt "$RUNNER_TEMP/root.crt"
-          test -z "$("${compose[@]}" port learnharness 3000 2>/dev/null || true)"
+          docker inspect "$("${compose[@]}" ps -q learnharness)" | jq -e '[.[0].NetworkSettings.Ports[]? | select(. != null)] | length == 0'
           for path in / /api/settings; do
             request=(curl -sS --cacert "$RUNNER_TEMP/root.crt" --max-time 10 -o /dev/null -w '%{http_code}')
-            test "$("${request[@]}" "https://$port$path")" = 401
-            test "$("${request[@]}" -u admin:incorrect "https://$port$path")" = 401
-            test "$("${request[@]}" -u 'admin:LAN fixture test pass' "https://$port$path")" = 200
+            anonymous=$("${request[@]}" "https://$port$path")
+            wrong=$("${request[@]}" -u admin:incorrect "https://$port$path")
+            correct=$("${request[@]}" -u 'admin:LAN fixture test pass' "https://$port$path")
+            printf '%s: anonymous=%s wrong=%s correct=%s\n' "$path" "$anonymous" "$wrong" "$correct"
+            test "$anonymous:$wrong:$correct" = 401:401:200
           done
