@@ -21,3 +21,4 @@
 0020-localize-settings-sections.patch
 0021-localize-provider-and-agent-settings.patch
 0022-localize-custom-provider-editor.patch
+0023-handle-search-status-unmount-in-browser-smoke.patch
