@@ -1,0 +1,79 @@
+# Однофайловый стек Dockhand. Замените IP в LH_LAN_HOST и в ports.
+# Заполните логин, пароль, адрес API, ключ и ID модели.
+# Если в пароле или ключе есть $, запишите его как $$ для Compose.
+name: learnharness-lan
+services:
+  gateway:
+    image: caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      LH_LAN_HOST: "192.168.1.50"
+      LH_ADMIN_USER: "admin"
+      LH_ADMIN_PASSWORD: "REPLACE_WITH_STRONG_PASSWORD"
+    ports:
+      - "192.168.1.50:8443:8443"
+    volumes:
+      - gateway-data:/data
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        case "$$LH_ADMIN_USER" in
+          ""|*[!a-zA-Z0-9._-]*) echo 'Invalid LH_ADMIN_USER' >&2; exit 1 ;;
+        esac
+        case "$$LH_LAN_HOST" in
+          ""|*[!0-9.]*) echo 'LH_LAN_HOST must be an IPv4 address' >&2; exit 1 ;;
+        esac
+        if [ "$$LH_ADMIN_PASSWORD" = REPLACE_WITH_STRONG_PASSWORD ] || [ "$${#LH_ADMIN_PASSWORD}" -lt 12 ] || [ "$${#LH_ADMIN_PASSWORD}" -gt 72 ]; then
+          echo 'Set LH_ADMIN_PASSWORD to 12–72 bytes' >&2
+          exit 1
+        fi
+        export LH_ADMIN_HASH="$$(caddy hash-password --plaintext "$$LH_ADMIN_PASSWORD")"
+        unset LH_ADMIN_PASSWORD
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    configs:
+      - source: gateway
+        target: /etc/caddy/Caddyfile
+  learnharness:
+    image: ghcr.io/maelsprower/learnharness-mvp@sha256:8fb6115628a445b8a2a7eee70e2f3c766786ceb63fd5efde2948c737d6c17af8
+    platform: linux/amd64
+    init: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      LH_MANAGED_CONFIG: "true"
+      LH_DEFAULT_LOCALE: ru
+      LH_DEFAULT_LEARNING_LANGUAGE: ru
+      LH_CUSTOM_AUTH_MODE: api-key
+      LH_CUSTOM_BASE_URL: "https://provider.example/v1"
+      CUSTOM_OPENAI_API_KEY: "REPLACE_WITH_YOUR_API_KEY"
+      LH_MODEL_STRONG: "REPLACE_WITH_MODEL_ID"
+      LH_MODEL_CHEAP: "REPLACE_WITH_MODEL_ID"
+    volumes:
+      - learner-data:/data
+configs:
+  gateway:
+    content: |
+      {
+        admin off
+        auto_https disable_redirects
+        skip_install_trust
+      }
+
+      https://{$$LH_LAN_HOST}:8443 {
+        tls internal
+
+        basic_auth {
+          {$$LH_ADMIN_USER} {$$LH_ADMIN_HASH}
+        }
+
+        reverse_proxy learnharness:3000 {
+          header_up -Authorization
+        }
+      }
+volumes:
+  gateway-data:
+  learner-data:
