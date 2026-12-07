@@ -1,6 +1,10 @@
 # One HTTPS origin and one volume per account. Publish only Caddy's ports.
 # Keep each LearnHarness upstream on a private network and set its
 # LH_ALLOWED_HOSTS to the corresponding public hostname.
+{
+	admin off
+}
+
 {$LH_FIRST_SITE} {
 	basic_auth {
 		{$LH_FIRST_USER} {$LH_FIRST_PASSWORD_HASH}

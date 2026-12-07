@@ -1,0 +1,20 @@
+name: Text pilot security smoke
+on:
+  push:
+    branches: [mvp-text-security]
+permissions:
+  contents: read
+jobs:
+  gateway:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          image=ghcr.io/maelsprower/learnharness-mvp@sha256:8fb6115628a445b8a2a7eee70e2f3c766786ceb63fd5efde2948c737d6c17af8
+          docker pull "$image"
+          bash scripts/check-dockhand-gateway.sh "$image"
+          bash scripts/check-docker-data-isolation.sh "$image"

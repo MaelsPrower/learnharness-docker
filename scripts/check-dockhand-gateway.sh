@@ -11,8 +11,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-first_hash=$(docker run --rm caddy:2.10.2-alpine caddy hash-password --plaintext fixture-first)
-second_hash=$(docker run --rm caddy:2.10.2-alpine caddy hash-password --plaintext fixture-second)
+gateway_image=$(docker compose --env-file /dev/null -f deploy/compose.dockhand.yaml config --format json |
+    jq -er '.services.gateway.image')
+first_hash=$(docker run --rm "$gateway_image" caddy hash-password --plaintext fixture-first)
+second_hash=$(docker run --rm "$gateway_image" caddy hash-password --plaintext fixture-second)
 python3 - "$image" "$first_hash" "$second_hash" <<'PY' > "$tmp/compose.yaml"
 from pathlib import Path
 import sys
