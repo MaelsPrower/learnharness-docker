@@ -3,8 +3,82 @@
 Дата: 6 декабря 2026 года. **Статус: локальный development candidate, этап не принят.**
 Рабочий Gatekeeper, Strata, SearXNG, существующие volumes и тег latest не изменялись.
 Обновление 7 декабря: коммиты опубликованы в GitHub, ветка `server-edition-milestone-1`,
-draft PR https://github.com/MaelsPrower/learnharness-docker/pull/1. Первый Linux CI запущен;
-его результат следует проверять в Actions, локальные результаты ниже от этого не меняются.
+draft PR https://github.com/MaelsPrower/learnharness-docker/pull/1. Результат Linux CI
+и продолжение в Cloud приведены ниже; исторические Windows-результаты сохранены.
+
+## Продолжение в Linux Cloud, 7 декабря
+
+Проверен [CI исходного PR commit 6e13d77](https://github.com/MaelsPrower/learnharness-docker/actions/runs/47752431377).
+Полный Linux regression: **5820 tests, 5816 pass, 0 fail, 4 skipped**. Production
+dependency audits root/плагинов, typecheck, lint, production build, provider-runtime,
+standalone packaging и Managed browser smoke прошли. Единственный красный шаг —
+`smoke-server.mjs --isolated --browser`, остановившийся на plugin Markdown.
+
+Причина воспроизведена в Cloud: `waitMarkdownPlain` ожидал замены диаграммы, а fixture
+запускал замену только после `aria-busy`. Закреплённый upstream уже использует
+синхронный Pele: в failure DOM был готовый SVG «Updated finish», без `aria-busy`.
+Патч 0016 требует наблюдения настоящего SVG перед заменой на plain snapshot и
+сохраняет проверки отсутствия старой диаграммы, изображений/controls, abort/dispose,
+remount и teardown при отключении плагина.
+
+После открытия следующих browser stages обнаружены другие устаревшие ожидания
+этого же upstream smoke. Page-origin picker проверяется как main-pane view;
+dialog/Settings-origin по-прежнему требует modal boundary. Settings должен сохранять
+тот же picker/selection, изолировать его через host `aria-hidden`/`inert`, удерживать
+клавиатурный фокус и возвращать его после закрытия. Surface title проверяется как
+accessible name без добавленного host heading — это контракт `PluginSurfaceProps`.
+Многострочный ответ вставляется через Puppeteer `sendCharacter`, без клавиатурных
+Enter от `Locator.fill`; Shift+Enter редактирует, Mod+Enter отправляет точные bytes
+ответа с отдельным thinking. Проверки результата/истории/повторной отправки сохранены.
+Fake `/models` явно объявляет image input только у `session-fixture`, реально
+принимающего PNG; admission/question fixtures остаются text-only. До этого
+отсутствие modality metadata корректно вызывало M1 image refusal на HTTP boundary.
+Reading/answer thinking images различаются по отдельным host containers, а не
+устаревшей подписи: оба блока теперь штатно называются `YOUR THINKING`.
+
+Патч 0017 делает два mock-only helper-lifecycle tests независимыми от установленного
+Electron: override задаёт только синтетический путь для уже подменённого spawn.
+Electron 44 больше не пытается скачать бинарник при `require` внутри этих tests.
+Оба tests прошли локально; override восстанавливается после fixture.
+
+Локальная среда: Linux amd64, Node **26.14.0**, Chromium **156.0.8078.79** со штатной
+песочницей. Typecheck, lint, production build, provider-runtime, build-server и
+Managed browser smoke прошли. Actionlint **1.7.12** проверил workflows; shellcheck
+в этом запуске не выполнялся. Plugin smoke сохраняет JSON и screenshots через
+`--evidence-dir`; CI загружает evidence после обоих smoke с `if: always()`.
+
+Итоговый `--isolated --browser` **прошёл полностью**: 23 итоговых assertions,
+16 Markdown proof records, native questions, image-only message/Practice,
+три image channels в persisted result и actual provider payload, retry, stale-target
+refusal и teardown при disable. Evidence: `.build/evidence/plugin-browser-passed/`;
+Managed proof: `.build/evidence/managed/`; логи: `.build/evidence/logs/`.
+Каталоги содержат синтетические данные и не коммитятся. Все 17 патчей строго
+применены в новом checkout, четыре изменённых файла совпали побайтно с проверенными.
+Тесты сборочного репозитория: **3/3 pass**.
+
+Первый локальный полный прогон до исправления Electron fixture: **5820 tests,
+5813 pass, 2 fail, 1 cancelled, 4 skipped**. Один fail и связанная cancellation
+относятся к попытке скачать Electron; оба исправленных helper tests затем прошли
+**2/2**. Второй fail — process-group cleanup в Cloud без reaper, разобран ниже.
+Этот первый прогон не выдаётся за зелёный полный regression итогового commit;
+для него остаётся обязательным новый GitHub-hosted CI.
+
+Cloud PID 1 не подбирает orphan zombie-процессы: исходный process-group test получил
+ошибку при ожидании `ESRCH` после SIGKILL. Без изменения test или production cleanup
+все **4/4** tests `learner-image-smoke-lifetime` прошли под временным Linux subreaper
+(`PR_SET_CHILD_SUBREAPER`), который выполняет обычный `waitpid` для принятых потомков.
+Это отдельное ограничение локальной среды, не исключение из CI gate.
+
+Первый Docker build остановлен во время установки системных зависимостей: на диске
+Cloud осталось менее 1 GiB. После проверок удалены созданные здесь `node_modules`
+и `.next`, освобождено 6.2 GiB. Повторный build commit `c4c683d` строго восстановил
+17 патчей, но VFS daemon получил `ResourceExhausted` / `no space left on device`
+при подготовке слоя `WORKDIR /source`, ещё до `npm ci`. Для доверия Cloud proxy
+использовался временный Dockerfile с secret-mounted CA; проверка TLS не отключалась.
+Удалён только cache этих build по точным IDs; прежний образ/volumes не менялись.
+Финальный образ, container smoke, scan и SBOM **не получены**: Docker gates требуют
+другого daemon/большего диска. Лог: `.build/evidence/logs/lh-docker-final.log`.
+Milestone 1 остаётся development candidate; acceptance blockers ниже сохраняются.
 
 ## Исходники
 

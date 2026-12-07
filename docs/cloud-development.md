@@ -16,8 +16,10 @@ Draft PR: https://github.com/MaelsPrower/learnharness-docker/pull/1
 Реализован development candidate; этап ещё не принят. Текущие функции, ограничения
 и фактические проверки описаны в README и `docs/validation.md`.
 
-Следующая задача: проверить Linux CI этого PR, разобрать оставшиеся failures и
-upstream plugin Markdown browser timeout, затем выполнить Docker gates.
+Исходный Linux CI PR проверен: unit/integration tests, typecheck, lint, build и
+Managed smoke прошли; последним упал upstream plugin Markdown browser smoke.
+Продолжение разбора и фактические новые результаты записываются в `docs/validation.md`.
+Следующая задача после закрытия browser gate — выполнить Docker gates.
 Не ослаблять проверки для получения зелёного статуса. Production, секреты,
 Gatekeeper/Strata/SearXNG и `latest` не изменять. Стабильная публикация требует
 отдельного явного одобрения администратора.
@@ -40,12 +42,16 @@ npm run plugins:setup
 
 `prepare-source.mjs` требует НЕСУЩЕСТВУЮЩИЙ каталог назначения. При повторной
 подготовке используйте новый путь, сохраняя незакоммиченные изменения старого.
-Скрипт получает только закреплённый upstream v0.8.0 и строго применяет 15 патчей.
+Скрипт получает только закреплённый upstream v0.8.0 и строго применяет 17 патчей.
 Полученный каталог — отдельный Git checkout; изменения приложения экспортируйте
 новым патчем в родительский `patches/` и добавляйте в `patches/series`.
 
 Полный порядок проверок находится в `.github/workflows/ci.yml`. Browser smoke
 использует Puppeteer/Chrome; для него нужны браузер и системные библиотеки.
+Установленный Chromium можно выбрать через `CHROME_PATH=/usr/bin/chromium`.
+Для сохранения plugin browser evidence используйте
+`node scripts/smoke-server.mjs --isolated --browser --evidence-dir ../evidence/plugin-browser`
+из `.build/upstream`. В CI evidence обоих browser smoke загружается даже при ошибке.
 Docker проверки требуют отдельного доступного Docker daemon. Наличие этих
 возможностей в конкретной облачной среде следует проверить при её подготовке.
 Тесты новых функций используют синтетические профили и loopback fake endpoints;
