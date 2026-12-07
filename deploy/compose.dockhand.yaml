@@ -1,8 +1,14 @@
-# Dockhand stack template. Set the tested image digest and replace all placeholders.
-# For bcrypt hashes pasted below, replace each $ with $$ for Compose.
+# Текстовый пилот LearnHarness (linux/amd64). Вставьте этот YAML в Dockhand.
+# Укажите два DNS-имени, ведущие на сервер, одновременно в LH_*_SITE
+# и соответствующем LH_ALLOWED_HOSTS. Порты 80/443 обслуживает Caddy.
+# Замените имена аккаунтов, хеши, URL провайдера, модели и API-ключи.
+# Создайте разные хеши: docker run --rm -it caddy:2.10.2-alpine caddy hash-password
+# В хешах замените каждый $ на $$ для Docker Compose.
+# Пилот для контролируемого доступа. Без Chromium, перевод интерфейса частичный.
+# Скан самого LearnHarness: 0 CRITICAL, 46 HIGH без указанных исправлений.
 name: learnharness
 x-learner: &learner
-  image: "ghcr.io/maelsprower/learnharness-mvp@sha256:REPLACE_WITH_CHECKED_DIGEST"
+  image: "ghcr.io/maelsprower/learnharness-mvp@sha256:8fb6115628a445b8a2a7eee70e2f3c766786ceb63fd5efde2948c737d6c17af8"
   platform: linux/amd64
   init: true
   restart: unless-stopped
