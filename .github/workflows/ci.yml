@@ -47,6 +47,8 @@ jobs:
       - run: node scripts/build-server.mjs
         working-directory: .build/upstream
       - run: node scripts/smoke-server-edition.mjs .build/upstream/.next/standalone --browser --evidence-dir .build/evidence
+      - run: node scripts/smoke-server.mjs --isolated --browser --evidence-dir ../evidence/plugin-browser
+        working-directory: .build/upstream
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
@@ -54,5 +56,3 @@ jobs:
           path: .build/evidence
           if-no-files-found: ignore
           retention-days: 7
-      - run: node scripts/smoke-server.mjs --isolated --browser
-        working-directory: .build/upstream
