@@ -1,5 +1,5 @@
 # The manifest pins the multi-platform index; release builds select linux/amd64.
-FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS build
+FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS build
 ENV NEXT_TELEMETRY_DISABLED=1 ELECTRON_SKIP_BINARY_DOWNLOAD=1
 RUN apt-get update && apt-get install -y --no-install-recommends git python3 make g++ ca-certificates \
     && rm -rf /var/lib/apt/lists/*
@@ -15,7 +15,7 @@ RUN npm run build \
     && node scripts/smoke-provider-runtime.mjs \
     && node scripts/build-server.mjs
 
-FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS runtime
+FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS runtime
 ARG SOURCE_REVISION=unknown
 LABEL org.opencontainers.image.title="LearnHarness Server Edition" \
       org.opencontainers.image.source="https://github.com/MaelsPrower/learnharness-docker" \
