@@ -37,7 +37,7 @@ services:
       - source: gateway
         target: /etc/caddy/Caddyfile
   learnharness:
-    image: ghcr.io/maelsprower/learnharness-mvp:lan-latest
+    image: ghcr.io/maelsprower/learnharness-mvp:latest
     pull_policy: always
     platform: linux/amd64
     init: true
