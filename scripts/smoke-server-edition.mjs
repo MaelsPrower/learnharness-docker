@@ -116,6 +116,19 @@ try {
     assert.equal(refused.status, 403);
   }
   assert.equal((await fetch(base + '/api/stt/token')).status, 403);
+  assert.equal(settings.serverEdition.dictationLanguage, 'ru');
+  const dictation = await json('/api/settings/dictation', 'PUT', { language: 'ru' });
+  assert.equal(dictation.settings.dictation.language, 'ru');
+  const free = await json('/api/settings/managed-preferences', 'PUT', { quiz: 'free' });
+  assert.equal(free.settings.agent.tools.explain, true);
+  assert.deepEqual(free.settings.agent.fileAccess, settings.settings.agent.fileAccess);
+  assert.equal((await json('/api/settings/managed-preferences', 'PUT', { quiz: 'choice' })).settings.agent.tools.explain, false);
+  for (const body of [{ quiz: 'free', fileAccess: {} }, { search: 'tavily' }, { search: 'searxng' }]) {
+    const refused = await fetch(base + '/api/settings/managed-preferences', {
+      method: 'PUT', headers: { origin: base, 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    assert.equal(refused.status, 400);
+  }
   await json('/api/settings/graph', 'PUT', { enabled: false }); // no extraction calls in this foreground-only proof
   const chat = await json('/api/chats', 'POST', { title: 'Синтетическое обучение' });
   await json('/api/chat', 'POST', { chatId: chat.id, input: { type: 'text', text: 'Хочу изучить Linux.' } });

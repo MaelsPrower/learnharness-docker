@@ -1,0 +1,485 @@
+diff --git a/app/api/settings/managed-preferences/route.ts b/app/api/settings/managed-preferences/route.ts
+new file mode 100644
+index 0000000..7d0731c
+--- /dev/null
++++ b/app/api/settings/managed-preferences/route.ts
+@@ -0,0 +1,26 @@
++import { managedMode } from "@/src/core/server-edition.ts";
++import { readSettingsRecord, writeSettingsRecord, fileAccessConfigurationError } from "@/src/server";
++import { searxngConfig } from "@/src/server/searxng.ts";
++
++export async function PUT(request: Request) {
++	if (!managedMode(process.env)) return Response.json({ error: "Managed mode required" }, { status: 404 });
++	const body: unknown = await request.json().catch(() => null);
++	if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).length !== 1) {
++		return Response.json({ error: "Некорректная настройка обучения" }, { status: 400 });
++	}
++	const record = readSettingsRecord() ?? { version: 1 as const };
++	const agent = { ...record.agent };
++	if ("quiz" in body && (body.quiz === "choice" || body.quiz === "free")) {
++		agent.tools = { ...agent.tools, explain: body.quiz === "free" };
++	} else if ("search" in body && (body.search === "auto" || body.search === "searxng")) {
++		if (body.search === "searxng" && !searxngConfig()) {
++			return Response.json({ error: "SearXNG не подключён" }, { status: 400 });
++		}
++		agent.search = { ...agent.search, engine: body.search === "searxng" ? "searxng" : undefined };
++	} else {
++		return Response.json({ error: "Некорректная настройка обучения" }, { status: 400 });
++	}
++	const settings = writeSettingsRecord({ ...record, agent });
++	const fileAccessError = fileAccessConfigurationError();
++	return Response.json({ settings, ...(fileAccessError ? { fileAccessError } : {}) });
++}
+diff --git a/components/dictation-language.tsx b/components/dictation-language.tsx
+index 56356d6..ffeba2b 100644
+--- a/components/dictation-language.tsx
++++ b/components/dictation-language.tsx
+@@ -1,5 +1,6 @@
+ "use client";
+ 
++import { useUiText } from "@/components/ui-locale";
+ import { useEffect, useRef, useState } from "react";
+ import { DICTATION_LANGUAGES, type DictationLanguage } from "@/src/core";
+ import { MenuShell } from "@/components/menu-shell";
+@@ -13,9 +14,10 @@ import { useDictationLanguage } from "@/components/dictation-preference";
+ type LanguagePreference = ReturnType<typeof useDictationLanguage>;
+ 
+ export function DictationLanguageSetting() {
++	const t = useUiText();
+ 	const preference = useDictationLanguage();
+ 	const active = useDictationActive();
+-	return <SettingsRow label="Language" testid="row-dictation-language" dimmed={active}>
++	return <SettingsRow label={t("Language")} testid="row-dictation-language" dimmed={active}>
+ 		<DictationLanguagePicker preference={preference} disabled={active} />
+ 	</SettingsRow>;
+ }
+@@ -24,11 +26,13 @@ function DictationLanguagePicker({ preference, disabled }: {
+ 	preference: LanguagePreference;
+ 	disabled: boolean;
+ }) {
++	const t = useUiText();
+ 	const { language, saving, error, load, save } = preference;
+ 	const [open, setOpen] = useState(false);
+ 	const triggerRef = useRef<HTMLButtonElement>(null);
+ 	const interactions = useInteractionLayers();
+-	const label = DICTATION_LANGUAGES.find((item) => item.code === language)?.label ?? "—";
++	const localLabel = (label: string) => label === "Russian" || label === "English" || label === "Multilingual" ? t(label) : label;
++	const label = localLabel(DICTATION_LANGUAGES.find((item) => item.code === language)?.label ?? "—");
+ 
+ 	useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
+ 	useEffect(() => {
+@@ -52,12 +56,12 @@ function DictationLanguagePicker({ preference, disabled }: {
+ 	};
+ 
+ 	return <>
+-		<Hint label={error ?? `Dictation language: ${label}`} side="top">
++		<Hint label={error ?? `${t("Dictation language")}: ${label}`} side="top">
+ 			<SettingsMenuTrigger
+ 				ref={triggerRef}
+ 				value={label}
+ 				data-testid="dictation-language"
+-				aria-label={`Dictation language: ${label}`}
++				aria-label={`${t("Dictation language")}: ${label}`}
+ 				aria-expanded={open && !disabled}
+ 				disabled={disabled || saving}
+ 				onClick={() => {
+@@ -86,17 +90,17 @@ function DictationLanguagePicker({ preference, disabled }: {
+ 				<SearchMenuList
+ 					items={DICTATION_LANGUAGES}
+ 					itemKey={(item) => item.code}
+-					searchTerms={(item) => [item.code, item.label]}
++					searchTerms={(item) => [item.code, item.label, localLabel(item.label)]}
+ 					isSelected={(item) => item.code === language}
+ 					onPick={(item) => { void pick(item.code); }}
+ 					disabled={saving || language === undefined}
+ 					searchTestid="dictation-language-search"
+ 					listTestid="dictation-language-list"
+ 					optionTestid={(item) => `dictation-language-${item.code}`}
+-					ariaLabel="Search dictation languages"
+-					placeholder="Search languages…"
+-					empty="No languages match."
+-					renderItem={(item) => <span className="text-card-foreground">{item.label}</span>}
++					ariaLabel={t("Search dictation languages")}
++					placeholder={t("Search languages…")}
++					empty={t("No languages match.")}
++					renderItem={(item) => <span className="text-card-foreground">{localLabel(item.label)}</span>}
+ 				/>
+ 			</div>
+ 		</MenuShell>}
+diff --git a/components/dictation-preference.ts b/components/dictation-preference.ts
+index 38b922a..50c7e89 100644
+--- a/components/dictation-preference.ts
++++ b/components/dictation-preference.ts
+@@ -34,12 +34,12 @@ export function createDictationLanguageStore(request: typeof fetch, saved: () =>
+ 			try {
+ 				const res = await request("/api/settings");
+ 				if (!res.ok) throw new Error();
+-				const body = await res.json() as { settings: UserSettings | null };
++				const body = await res.json() as { settings: UserSettings | null; serverEdition?: { dictationLanguage?: string } };
+ 				if (!("settings" in body)) throw new Error();
+ 				const record = sanitizeUserSettings(body.settings);
+ 				if (body.settings !== null && record === null) throw new Error();
+ 				if (version !== revision) return getLanguage();
+-				const language = record?.dictation?.language ?? FACTORY_SETTINGS.dictation.language;
++				const language = record?.dictation?.language ?? (isDictationLanguage(body.serverEdition?.dictationLanguage) ? body.serverEdition.dictationLanguage : FACTORY_SETTINGS.dictation.language);
+ 				needsRead = false;
+ 				publish({ language, error: null });
+ 				return language;
+diff --git a/components/settings/agent-section.tsx b/components/settings/agent-section.tsx
+index 297db0f..342a8cc 100644
+--- a/components/settings/agent-section.tsx
++++ b/components/settings/agent-section.tsx
+@@ -95,6 +95,7 @@ const SLOT_META = {
+ /** The owner's final toggleable-tool list (confirm with the user before
+  *  changing — the Teacher stream settled this 2026-09-19). */
+ export const TOGGLE_TOOLS = ["research", "demo", "visual", "pdf"] as const;
++const TOOL_LABELS = { research: "Tool: research", demo: "Tool: demo", visual: "Tool: visual", pdf: "Tool: pdf" } as const;
+ 
+ const CATALOG_REFRESH_MESSAGES: Record<ModelCatalogRefreshOutcome | "pending" | "failed", string> = {
+ 	pending: "Refreshing…",
+@@ -364,6 +365,7 @@ function MenuTrigger({
+  * outside-click contract's exemption mark. */
+ 
+ export function AgentSection({
++	managed = false,
+ 	agent,
+ 	fileAccessError,
+ 	models,
+@@ -374,6 +376,7 @@ export function AgentSection({
+ 	onModelsChange,
+ 	onCompactionChange,
+ }: {
++	managed?: boolean;
+ 	agent: AgentSettings | undefined;
+ 	fileAccessError?: string | null;
+ 	/** The `models` section (slot pins — engine-level, PUT /api/settings/models). */
+@@ -813,16 +816,16 @@ export function AgentSection({
+ 				    of Multiple choice / Free recall is active; the choice swaps which
+ 				    quizzing tool BOTH agents carry (prober checks + teach checks).
+ 				    Persisted as agent.tools.explain; absent = Multiple choice. */}
+-				{(() => {
++				{!managed && (() => {
+ 					const free = agent?.tools?.explain === true;
+ 					return (
+ 						<SettingsRow
+ 							label={t("Quizzing")}
+-							hint="How both tutors check your understanding"
++							hint={t("How both tutors check your understanding")}
+ 							testid="quiz-mechanics-row"
+ 						>
+ 							<SettingsSegmentedControl label={t("Quizzing mechanics")} testidPrefix="quiz-mechanics"
+-								options={[{ value: "choice", label: "Multiple choice" }, { value: "free", label: "Free recall" }]}
++								options={[{ value: "choice", label: t("Multiple choice") }, { value: "free", label: t("Free recall") }]}
+ 								value={free ? "free" : "choice"} onChange={(next) => onSectionChange(composeQuizMechanics(agent, next))} />
+ 						</SettingsRow>
+ 					);
+@@ -830,12 +833,12 @@ export function AgentSection({
+ 				{TOGGLE_TOOLS.map((id) => (
+ 					<SettingsRow
+ 						key={id}
+-						label={`Tool: ${id}`}
++						label={t(TOOL_LABELS[id])}
+ 						testid={`tool-row-${id}`}
+ 					>
+ 						<Toggle
+ 							checked={agent?.tools?.[id] ?? true}
+-							label={`tool ${id}`}
++							label={t(TOOL_LABELS[id])}
+ 							onChange={(on) => onSectionChange(composeTool(agent, id, on))}
+ 						/>
+ 					</SettingsRow>
+@@ -854,9 +857,9 @@ export function AgentSection({
+ 					return (
+ 						<div data-testid="file-access-row" className="flex flex-col gap-2">
+ 							<SettingsRow label={t("File access")} hint={!restricted
+-								? "Broad local source access, except protected locations"
+-								: folders.length ? "Only listed folders and subfolders."
+-									: "Restricted: no folders allowed. Add a folder to enable access."}>
++								? t("Broad local source access, except protected locations")
++								: folders.length ? t("Only listed folders and subfolders.")
++									: t("Restricted: no folders allowed. Add a folder to enable access.")}>
+ 								<div className="flex items-center gap-2 text-xs">
+ 									<span>{t("Restrict to listed folders")}</span>
+ 									<Toggle checked={restricted} label={t("Restrict to listed folders")} onChange={(on) => onSectionChange(composeFileRestriction(effectiveAgent, on))} />
+@@ -882,7 +885,7 @@ export function AgentSection({
+ 						</div>
+ 					);
+ 				})()}
+-				{(() => {
++				{!managed && (() => {
+ 					const engine = agent?.search?.engine ?? null;
+ 					const anyKey = SEARCH_ENGINES.some(({ id }) => engineKeys[id] === true);
+ 					const open = openMenu?.target === "search";
+@@ -896,7 +899,7 @@ export function AgentSection({
+ 							<span ref={open ? menuAnchorRef : undefined} className="relative flex items-center gap-2">
+ 								<MenuTrigger
+ 									value={SEARCH_ENGINES.find(({ id }) => id === engine)?.label ?? ""}
+-									emptyLabel="Automatic"
++									emptyLabel={t("Automatic")}
+ 									ariaLabel={t("Search engine")}
+ 									testid="search-engine-trigger"
+ 									open={open}
+@@ -912,7 +915,7 @@ export function AgentSection({
+ 										onClose={() => { setOpenMenu(null); return "closed"; }}
+ 										menuClass="flex w-44 flex-col gap-0.5 rounded-xl border border-border bg-card p-2 text-xs shadow-xl"
+ 									>
+-										{engineOption("auto", "Automatic", engine === null, null, () => {
++										{engineOption("auto", t("Automatic"), engine === null, null, () => {
+ 											onSectionChange(composeSearchEngine(agent, null));
+ 											setOpenMenu(null);
+ 										})}
+@@ -977,7 +980,7 @@ export function AgentSection({
+ 				<p className="text-xs text-muted-foreground">{t("Use the switch to choose between the default and your saved override.")}</p>
+ 				{promptListStatus !== "ready" && <div className="flex items-center gap-2">
+ 					{promptListStatus === "failed" ? <p role="alert" className="text-xs text-error">{t("Couldn't load prompt segments.")}</p> :
+-						<p role="status" className="text-xs text-muted-foreground">{prompts ? "Refreshing prompt segments…" : "Loading prompt segments…"}</p>}
++						<p role="status" className="text-xs text-muted-foreground">{prompts ? t("Refreshing prompt segments…") : t("Loading prompt segments…")}</p>}
+ 					<Button type="button" size="xs" variant="outline" onClick={() => void readPrompts()}>{t("Retry")}</Button>
+ 				</div>}
+ 				{prompts && (
+@@ -987,11 +990,11 @@ export function AgentSection({
+ 						{sectionedSegments(prompts).map((section) => (
+ 							<div key={section.id} data-testid={`prompt-section-${section.id}`}>
+ 								<p className="mb-1 text-xs uppercase tracking-widest text-muted-foreground/70">
+-									{section.label}
++									{t(section.label)}
+ 								</p>
+ 								{section.segments.map((info) => <PromptSegmentRow key={info.path}
+ 									path={info.path} usageHint={info.usageHint} hasOverride={info.overrideText !== null} enabled={info.enabled}
+-									busy={promptListStatus !== "ready"} switching={switchPending} error={switchError === info.path ? "Couldn't switch prompt versions." : undefined}
++									busy={promptListStatus !== "ready"} switching={switchPending} error={switchError === info.path ? t("Couldn't switch prompt versions.") : undefined}
+ 									onView={row => setOpenSegment({ info, mode: "view", row })}
+ 									onEdit={row => setOpenSegment({ info, mode: "edit", row })}
+ 									onToggle={(on) => void switchSegment(info.path, on)}
+@@ -1002,7 +1005,7 @@ export function AgentSection({
+ 				)}
+ 			</SettingsGroup>
+ 			{openSegment && <PromptSegmentDialog
+-				name={promptSegmentName(openSegment.info.path)} returnFocusFallback={openSegment.row} source={openSegment.info.sourceText} override={openSegment.info.overrideText} mode={openSegment.mode}
++				name={t(promptSegmentName(openSegment.info.path))} returnFocusFallback={openSegment.row} source={openSegment.info.sourceText} override={openSegment.info.overrideText} mode={openSegment.mode}
+ 				onSave={(text, writeText) => saveSegment(openSegment.info.path, text, writeText)}
+ 				onDelete={() => deleteSegment(openSegment.info.path)}
+ 				onClose={() => setOpenSegment(null)}
+diff --git a/components/settings/keys-section.tsx b/components/settings/keys-section.tsx
+index 14759fc..097546a 100644
+--- a/components/settings/keys-section.tsx
++++ b/components/settings/keys-section.tsx
+@@ -626,7 +626,7 @@ export function KeysSection({
+ 					/>
+ 				))}
+ 				{label === "Dictation" && <>
+-					<DictationLanguageSetting />
++					{!managed && <DictationLanguageSetting />}
+ 					<p data-testid="dictation-setup-hint" className="px-1 text-[11px] leading-relaxed text-muted-foreground/70">
+ 						Create a <a
+ 							href="https://console.deepgram.com/"
+diff --git a/components/settings/prompt-segment-row.tsx b/components/settings/prompt-segment-row.tsx
+index baadb93..8b5f08b 100644
+--- a/components/settings/prompt-segment-row.tsx
++++ b/components/settings/prompt-segment-row.tsx
+@@ -1,5 +1,6 @@
+ "use client";
+ 
++import { useUiText } from "@/components/ui-locale";
+ import { useRef } from "react";
+ import { Button } from "@/components/ui/button";
+ import { cn } from "@/lib/utils";
+@@ -22,23 +23,24 @@ export function PromptSegmentRow({ path, usageHint, hasOverride, enabled, busy,
+ 	onEdit: (row: HTMLDivElement) => void;
+ 	onToggle: (enabled: boolean) => void;
+ }) {
+-	const name = promptSegmentName(path);
++	const t = useUiText();
++	const name = t(promptSegmentName(path));
+ 	const row = useRef<HTMLDivElement>(null);
+ 	return <div ref={row} role="group" aria-label={name} tabIndex={-1} data-testid={`prompt-segment-${path}`} className="border-t border-border/50 py-2 font-ui focus-visible:outline-1 focus-visible:outline-ring">
+ 		<div data-testid={`prompt-row-${path}`} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+ 			<div className="min-w-0 flex-1 basis-44">
+ 				<p className="font-prose text-(length:--lh-prose-size) text-foreground">{name}</p>
+-				{usageHint && <p className="mt-0.5 text-xs text-muted-foreground">{usageHint}</p>}
++				{usageHint && <p className="mt-0.5 text-xs text-muted-foreground">{t(usageHint)}</p>}
+ 			</div>
+ 			<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+-				<Button type="button" size="xs" variant="ghost" disabled={busy} onClick={() => { if (row.current) onView(row.current); }}>View default</Button>
++				<Button type="button" size="xs" variant="ghost" disabled={busy} onClick={() => { if (row.current) onView(row.current); }}>{t("View default")}</Button>
+ 				<Button type="button" size="xs" variant="outline" className={cn("w-[17ch]", switching && !busy && "disabled:opacity-100")} disabled={busy || switching} onClick={() => { if (row.current) onEdit(row.current); }}>
+-					{hasOverride ? "Edit override" : "+ Add override"}
++					{hasOverride ? t("Edit override") : t("+ Add override")}
+ 				</Button>
+ 				<div className="flex items-center gap-2 sm:ml-2">
+-					<span className="w-[20ch] text-xs text-muted-foreground">In use: <span className="text-foreground">{enabled ? "Your version" : "Default"}</span></span>
++					<span className="w-[20ch] text-xs text-muted-foreground">{t("In use:")} <span className="text-foreground">{enabled ? t("Your version") : t("Default")}</span></span>
+ 					<span className={cn("flex", !hasOverride && "opacity-40")}>
+-						<Toggle label={`Use your override for ${name}`} title="Use your override instead of the default" checked={enabled} disabled={!hasOverride || busy || switching} onChange={onToggle} />
++						<Toggle label={`Use your override for ${name}`} title={t("Use your override instead of the default")} checked={enabled} disabled={!hasOverride || busy || switching} onChange={onToggle} />
+ 					</span>
+ 				</div>
+ 			</div>
+diff --git a/components/settings/settings-dialog.tsx b/components/settings/settings-dialog.tsx
+index ff8c32a..7374478 100644
+--- a/components/settings/settings-dialog.tsx
++++ b/components/settings/settings-dialog.tsx
+@@ -21,6 +21,7 @@
+  * switching sections never refetches.
+  */
+ 
++import { DictationLanguageSetting } from "@/components/dictation-language";
+ import { useUiText } from "@/components/ui-locale";
+ import {
+ 	createContext,
+@@ -210,6 +211,13 @@ export function SettingsDialogBody({
+ 	);
+ 	const [error, setError] = useState<string | null>(null);
+ 	const [managed, setManaged] = useState(false);
++	const [searxngAvailable, setSearxngAvailable] = useState(false);
++	useEffect(() => {
++		if (!managed) return;
++		const abort = new AbortController();
++		void fetch("/api/search", { signal: abort.signal }).then(res => res.json()).then(body => setSearxngAvailable(body.providers?.searxng === true)).catch(() => {});
++		return () => abort.abort();
++	}, [managed]);
+ 	const [managedError, setManagedError] = useState<string | null>(null);
+ 	const [defaultLearningLanguage, setDefaultLearningLanguage] = useState("ru");
+ 	const [fileAccessError, setFileAccessError] = useState<string | null>(null);
+@@ -321,6 +329,7 @@ export function SettingsDialogBody({
+ 			section: "general" | "agent" | "models" | "appearance" | "graph" | "compaction",
+ 			body: object,
+ 			confirms?: (stored: UserSettings) => boolean,
++			endpoint: string = section,
+ 		): Promise<boolean> => {
+ 			const authority = writeOrder.current;
+ 			while (authority.promptDeletion) await authority.promptDeletion;
+@@ -328,7 +337,7 @@ export function SettingsDialogBody({
+ 			authority.pendingWrites++;
+ 			setError(null);
+ 			try {
+-				const res = await fetch(`/api/settings/${section}`, {
++				const res = await fetch(`/api/settings/${endpoint}`, {
+ 					method: "PUT",
+ 					headers: { "content-type": "application/json" },
+ 					body: JSON.stringify(body),
+@@ -535,6 +544,7 @@ export function SettingsDialogBody({
+ 							{active === "keys" && (
+ 								<SettingsSection title={t("Providers")} testid="section-keys">
+ 									<fieldset disabled={managed}><KeysSection managed={managed} initialRow={initialRow ?? undefined} /></fieldset>
++									{managed && <DictationLanguageSetting />}
+ 								</SettingsSection>
+ 							)}
+ 							{active === "agent" && (
+@@ -542,7 +552,26 @@ export function SettingsDialogBody({
+ 									title={t("Agent")}
+ 									testid="section-agent"
+ 								>
+-									<fieldset disabled={managed}><AgentSection
++									{managed && <div className="space-y-3">
++										<label className="flex items-center justify-between gap-4 text-sm">
++											{t("Quizzing mechanics")}
++											<select data-testid="managed-quiz-format" value={record.agent?.tools?.explain === true ? "free" : "choice"}
++												onChange={event => void write("agent", { quiz: event.target.value }, undefined, "managed-preferences")}>
++												<option value="choice">{t("Multiple choice")}</option>
++												<option value="free">{t("Free recall")}</option>
++											</select>
++										</label>
++										<label className="flex items-center justify-between gap-4 text-sm">
++											{t("Search engine")}
++											<select data-testid="managed-search-engine" value={searxngAvailable && record.agent?.search?.engine === "searxng" ? "searxng" : "auto"}
++												onChange={event => void write("agent", { search: event.target.value }, undefined, "managed-preferences")}>
++												<option value="auto">{t("Automatic")}</option>
++												<option value="searxng" disabled={!searxngAvailable}>SearXNG</option>
++											</select>
++										</label>
++										<p className="text-xs text-muted-foreground">{searxngAvailable ? t("SearXNG is available without an API key") : t("SearXNG is not connected")}</p>
++									</div>}
++									<fieldset disabled={managed}><AgentSection managed={managed}
+ 										agent={record.agent}
+ 										fileAccessError={fileAccessError}
+ 										models={record.models}
+diff --git a/components/ui-locale.tsx b/components/ui-locale.tsx
+index 12fab18..91fd39e 100644
+--- a/components/ui-locale.tsx
++++ b/components/ui-locale.tsx
+@@ -238,7 +238,52 @@ const russian = {
+ 	"Insert text from files": "Вставить текст из файлов",
+ 	"Select UTF-8 text files, up to 64 KB in total.": "Выберите текстовые файлы UTF‑8, суммарно до 64 КБ.",
+ 	"Could not read the file as UTF-8 text.": "Не удалось прочитать файл как текст UTF‑8.",
+-	"Set SEARXNG_BASE_URL in Compose to enable search.": "Чтобы включить поиск, укажите SEARXNG_BASE_URL в Compose."
++	"Set SEARXNG_BASE_URL in Compose to enable search.": "Чтобы включить поиск, укажите SEARXNG_BASE_URL в Compose.",
++	"Language": "Язык",
++	"Dictation language": "Язык диктовки",
++	"Search dictation languages": "Поиск по языкам диктовки",
++	"Search languages…": "Поиск языков…",
++	"No languages match.": "Подходящих языков нет.",
++	"English": "Английский",
++	"Russian": "Русский",
++	"Multilingual": "Несколько языков",
++	"Multiple choice": "Выбор ответа",
++	"Free recall": "Свободный ответ",
++	"How both tutors check your understanding": "Формат проверки понимания материала",
++	"Tool: research": "Инструмент: поиск и исследование",
++	"Tool: demo": "Инструмент: демонстрации",
++	"Tool: visual": "Инструмент: изображения",
++	"Tool: pdf": "Инструмент: PDF",
++	"Automatic": "Автоматически",
++	"Only listed folders and subfolders.": "Только перечисленные папки и их подпапки.",
++	"Broad local source access, except protected locations": "Доступ к локальным материалам, кроме защищённых папок",
++	"Restricted: no folders allowed. Add a folder to enable access.": "Доступ ограничен. Добавьте разрешённую папку.",
++	"SearXNG is not connected": "SearXNG не подключён",
++	"SearXNG is available without an API key": "SearXNG доступен без API-ключа",
++	"View default": "Показать стандартную",
++	"Edit override": "Редактировать свою версию",
++	"+ Add override": "+ Добавить свою версию",
++	"In use:": "Используется:",
++	"Your version": "Своя версия",
++	"Default": "Стандартная",
++	"Use your override instead of the default": "Использовать свою версию вместо стандартной",
++	"System prompt": "Системная инструкция",
++	"Voice": "Стиль общения",
++	"Accuracy": "Точность",
++	"Mental model": "Ментальная модель",
++	"Question tools": "Инструменты вопросов",
++	"Confidence": "Уверенность",
++	"Learner files": "Файлы учащегося",
++	"Side conversations": "Боковые диалоги",
++	"Formatting": "Форматирование",
++	"Teacher": "Наставник",
++	"Prober": "Диагностика знаний",
++	"Shared": "Общие",
++	"Used by Teacher and Prober": "Используют наставник и диагностика знаний",
++	"Used by Teacher, Prober and Practice": "Используют наставник, диагностика знаний и практика",
++	"Refreshing prompt segments…": "Обновление инструкций…",
++	"Loading prompt segments…": "Загрузка инструкций…",
++	"Couldn't switch prompt versions.": "Не удалось переключить версию инструкции."
+ } as const;
+ 
+ type UiLocale = "en" | "ru";
+@@ -251,5 +296,5 @@ export function UiLocaleProvider({ locale, children }: { locale: UiLocale; child
+ 
+ export function useUiText() {
+ 	const locale = useContext(UiLocaleContext);
+-	return (message: UiMessage): string => locale === "ru" ? russian[message] : message;
++	return (message: string): string => locale === "ru" && Object.hasOwn(russian, message) ? russian[message as UiMessage] : message;
+ }
+diff --git a/src/server/managed-config.ts b/src/server/managed-config.ts
+index 38be3d3..8665540 100644
+--- a/src/server/managed-config.ts
++++ b/src/server/managed-config.ts
+@@ -113,5 +113,5 @@ export async function initializeManagedConfiguration(): Promise<void> {
+ }
+ 
+ export function managedStatus() {
+-	return managedMode(process.env) ? { managed: true, learningLanguage: learningLanguage(), ...serverEditionState() } : { managed: false, learningLanguage: learningLanguage(), status: "manual" };
++	return managedMode(process.env) ? { managed: true, dictationLanguage: process.env.LH_DEFAULT_LOCALE === "ru" ? "ru" : "en", learningLanguage: learningLanguage(), ...serverEditionState() } : { managed: false, learningLanguage: learningLanguage(), status: "manual" };
+ }
+diff --git a/src/server/managed-policy.ts b/src/server/managed-policy.ts
+index 186de36..d1e1c92 100644
+--- a/src/server/managed-policy.ts
++++ b/src/server/managed-policy.ts
+@@ -13,7 +13,7 @@ export function managedRequestRefusal(request: Request, env: Record<string, stri
+ 	const write = !["GET", "HEAD", "OPTIONS"].includes(request.method.toUpperCase());
+ 	if (/^\/api\/(?:subscriptions|claude-code|stt|plugin-catalog)(?:\/|$)/.test(pathname)) return "Этот внешний сервис отключён администратором";
+ 	if (write && (/^\/api\/(?:keys|custom-provider|models)(?:\/|$)/.test(pathname) ||
+-		/^\/api\/settings\/(?:models|agent|compaction|dictation|claudeCode)(?:\/|$)/.test(pathname))) return "Эти настройки управляются администратором через окружение сервера";
++		/^\/api\/settings\/(?:models|agent|compaction|claudeCode)(?:\/|$)/.test(pathname))) return "Эти настройки управляются администратором через окружение сервера";
+ 	// Packages can be installed only by the administrator on the filesystem.
+ 	if (write && /^\/api\/plugins(?:\/[^/]+)?\/?$/.test(pathname)) return "Управление плагинами доступно только администратору";
+ }

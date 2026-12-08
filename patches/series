@@ -27,3 +27,4 @@
 0026-fix-managed-defaults-and-localize-lan-surfaces.patch
 0027-localize-controls-and-enable-browser-text-picker.patch
 0028-allow-optional-searxng-address-in-compose.patch
+0029-enable-safe-managed-preferences-and-localize-agent.patch
