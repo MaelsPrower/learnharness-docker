@@ -1,0 +1,22 @@
+name: Check managed settings on published LAN image
+on:
+  push:
+    branches: [mvp-lan-ui-d869055]
+    paths: [.github/workflows/managed-lan-release-check.yml]
+permissions:
+  contents: read
+jobs:
+  managed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          image=ghcr.io/maelsprower/learnharness-mvp:lan-ui-d869055
+          docker pull "$image"
+          docker run --rm --init --network none \
+            -v "$PWD/scripts/smoke-server-edition.mjs:/tmp/check-managed.mjs:ro" \
+            --entrypoint node "$image" /tmp/check-managed.mjs /app
