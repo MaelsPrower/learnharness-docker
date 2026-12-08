@@ -27,6 +27,8 @@ jobs:
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           repository=ghcr.io/maelsprower/learnharness-mvp
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker buildx imagetools create --prefer-index=false --tag "$repository:lan-latest" "$repository@$digest"
-          actual=$(docker buildx imagetools inspect "$repository:lan-latest" | awk '/^Digest:/ {print $2; exit}')
-          test "$actual" = "$digest"
+          docker buildx imagetools create --prefer-index=false --tag "$repository:lan-latest" --tag "$repository:latest" "$repository@$digest"
+          for tag in lan-latest latest; do
+            actual=$(docker buildx imagetools inspect "$repository:$tag" | awk '/^Digest:/ {print $2; exit}')
+            test "$actual" = "$digest"
+          done
