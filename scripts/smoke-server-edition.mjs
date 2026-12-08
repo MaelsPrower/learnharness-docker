@@ -73,6 +73,7 @@ const env = {
   TEMP: home, TMP: home, HOME: home, USERPROFILE: home,
   NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1', HOSTNAME: '127.0.0.1', PORT: String(port),
   LH_DATA_DIR: path.join(home, 'learning'), LH_AUTH_FILE: path.join(home, 'auth.json'),
+  SEARXNG_BASE_URL: `http://127.0.0.1:${fakePort}`,
   LH_DEFAULT_LOCALE: 'ru', LH_MANAGED_CONFIG: 'true', LH_CUSTOM_BASE_URL: `http://127.0.0.1:${fakePort}/v1`, LH_CUSTOM_AUTH_MODE: 'api-key',
   CUSTOM_OPENAI_API_KEY: 'synthetic-runtime-key', LH_MODEL_STRONG: 'synthetic-text', LH_MODEL_CHEAP: 'synthetic-text',
   LH_MODEL_CONTEXT: '65536', LH_MODEL_REASONING: 'off', LH_WORKER_CONCURRENCY: '1', LH_COMPACTION_THRESHOLD: '32768',
@@ -123,7 +124,10 @@ try {
   assert.equal(free.settings.agent.tools.explain, true);
   assert.deepEqual(free.settings.agent.fileAccess, settings.settings.agent.fileAccess);
   assert.equal((await json('/api/settings/managed-preferences', 'PUT', { quiz: 'choice' })).settings.agent.tools.explain, false);
-  for (const body of [{ quiz: 'free', fileAccess: {} }, { search: 'tavily' }, { search: 'searxng' }]) {
+  assert.equal((await json('/api/search')).providers.searxng, true);
+  assert.equal((await json('/api/settings/managed-preferences', 'PUT', { search: 'searxng' })).settings.agent.search.engine, 'searxng');
+  await json('/api/settings/managed-preferences', 'PUT', { search: 'auto' });
+  for (const body of [{ quiz: 'free', fileAccess: {} }, { search: 'tavily' }]) {
     const refused = await fetch(base + '/api/settings/managed-preferences', {
       method: 'PUT', headers: { origin: base, 'content-type': 'application/json' }, body: JSON.stringify(body),
     });
@@ -152,10 +156,14 @@ try {
     assert.equal(await teaching.evaluate(element => element.getAttribute('title')), 'Обучение');
     const practice = await page.waitForSelector('[data-testid="new-session-practice"]', { visible: true });
     assert.equal(await practice.evaluate(element => element.getAttribute('title')), 'Практика');
+    await page.click('[data-testid="settings-entry"]');
+    await page.waitForSelector('[data-testid="managed-provider-search"] select option[value="searxng"]:not(:disabled)');
+    if (evidence) await page.screenshot({ path: path.join(evidence, 'managed-searxng-select.png'), fullPage: true });
     await page.goto(`${base}/chat/${chat.id}`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => document.body.textContent.includes('Какую тему вы хотите изучить?'));
     assert.equal(await page.$('[data-testid="setup-dialog"]'), null);
     await page.waitForSelector('[data-testid="question-dock"] [role="radio"]');
+    await page.waitForFunction(() => document.querySelector('[data-testid="question-dock"] button[type="submit"]')?.textContent?.trim() === 'Отправить ответ');
     if (evidence) await page.screenshot({ path: path.join(evidence, 'managed-text-question.png'), fullPage: true });
     const options = await page.$$('[data-testid="question-dock"] [role="radio"]');
     const option = (await Promise.all(options.map(async handle => ({ handle, text: await handle.evaluate(element => element.textContent) })))).find(item => item.text.includes('Linux'));
@@ -164,6 +172,8 @@ try {
     await page.click('[data-testid="question-dock"] button[type="submit"]');
     await page.waitForFunction(() => document.body.textContent.includes('Продолжим обучение на русском языке.'));
     if (evidence) await page.screenshot({ path: path.join(evidence, 'managed-answer-saved.png'), fullPage: true });
+    await page.click('[data-testid="stats-summary"]');
+    await page.waitForFunction(() => document.querySelector('[data-testid="stats-detail"]')?.textContent?.includes('Статистика сессии'));
     await browser.close(); browser = undefined;
   }
   await stop();

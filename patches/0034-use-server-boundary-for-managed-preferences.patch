@@ -1,0 +1,25 @@
+diff --git a/app/api/settings/managed-preferences/route.ts b/app/api/settings/managed-preferences/route.ts
+index 7d0731c..663e028 100644
+--- a/app/api/settings/managed-preferences/route.ts
++++ b/app/api/settings/managed-preferences/route.ts
+@@ -1,9 +1,7 @@
+-import { managedMode } from "@/src/core/server-edition.ts";
+-import { readSettingsRecord, writeSettingsRecord, fileAccessConfigurationError } from "@/src/server";
+-import { searxngConfig } from "@/src/server/searxng.ts";
++import { fileAccessConfigurationError, managedStatus, readSettingsRecord, searchStatus, writeSettingsRecord } from "@/src/server";
+ 
+ export async function PUT(request: Request) {
+-	if (!managedMode(process.env)) return Response.json({ error: "Managed mode required" }, { status: 404 });
++	if (!managedStatus().managed) return Response.json({ error: "Managed mode required" }, { status: 404 });
+ 	const body: unknown = await request.json().catch(() => null);
+ 	if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).length !== 1) {
+ 		return Response.json({ error: "Некорректная настройка обучения" }, { status: 400 });
+@@ -13,7 +11,7 @@ export async function PUT(request: Request) {
+ 	if ("quiz" in body && (body.quiz === "choice" || body.quiz === "free")) {
+ 		agent.tools = { ...agent.tools, explain: body.quiz === "free" };
+ 	} else if ("search" in body && (body.search === "auto" || body.search === "searxng")) {
+-		if (body.search === "searxng" && !searxngConfig()) {
++		if (body.search === "searxng" && !searchStatus().providers?.searxng) {
+ 			return Response.json({ error: "SearXNG не подключён" }, { status: 400 });
+ 		}
+ 		agent.search = { ...agent.search, engine: body.search === "searxng" ? "searxng" : undefined };
