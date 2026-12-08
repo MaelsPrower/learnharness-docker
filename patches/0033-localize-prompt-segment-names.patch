@@ -1,0 +1,42 @@
+diff --git a/components/settings/prompt-segment-row.tsx b/components/settings/prompt-segment-row.tsx
+index 8b5f08b..3fda1ab 100644
+--- a/components/settings/prompt-segment-row.tsx
++++ b/components/settings/prompt-segment-row.tsx
+@@ -34,11 +34,11 @@ export function PromptSegmentRow({ path, usageHint, hasOverride, enabled, busy,
+ 			</div>
+ 			<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+ 				<Button type="button" size="xs" variant="ghost" disabled={busy} onClick={() => { if (row.current) onView(row.current); }}>{t("View default")}</Button>
+-				<Button type="button" size="xs" variant="outline" className={cn("w-[17ch]", switching && !busy && "disabled:opacity-100")} disabled={busy || switching} onClick={() => { if (row.current) onEdit(row.current); }}>
++				<Button type="button" size="xs" variant="outline" className={cn("min-w-0 whitespace-normal", switching && !busy && "disabled:opacity-100")} disabled={busy || switching} onClick={() => { if (row.current) onEdit(row.current); }}>
+ 					{hasOverride ? t("Edit override") : t("+ Add override")}
+ 				</Button>
+ 				<div className="flex items-center gap-2 sm:ml-2">
+-					<span className="w-[20ch] text-xs text-muted-foreground">{t("In use:")} <span className="text-foreground">{enabled ? t("Your version") : t("Default")}</span></span>
++					<span className="text-xs text-muted-foreground">{t("In use:")} <span className="text-foreground">{enabled ? t("Your version") : t("Default")}</span></span>
+ 					<span className={cn("flex", !hasOverride && "opacity-40")}>
+ 						<Toggle label={`Use your override for ${name}`} title={t("Use your override instead of the default")} checked={enabled} disabled={!hasOverride || busy || switching} onChange={onToggle} />
+ 					</span>
+diff --git a/components/ui-locale.tsx b/components/ui-locale.tsx
+index 627b45b..ba096b6 100644
+--- a/components/ui-locale.tsx
++++ b/components/ui-locale.tsx
+@@ -319,7 +319,18 @@ const russian = {
+ 	"Turns": "Ходы",
+ 	"{count} steps": "Шагов: {count}",
+ 	"Window reported by Claude Code; may be lower for auto-compaction.": "Лимит, сообщённый Claude Code. При автоматическом сжатии он может быть ниже.",
+-	"Manage ChatGPT usage": "Управление использованием ChatGPT"
++	"Manage ChatGPT usage": "Управление использованием ChatGPT",
++	"Method": "Методика",
++	"Planning": "Планирование",
++	"Predictions": "Предсказания",
++	"Question principles": "Принципы составления вопросов",
++	"Jobs": "Фоновые задачи",
++	"Demos": "Демонстрации",
++	"Images": "Изображения",
++	"Probe doctrine": "Принципы диагностики",
++	"Base": "Основы",
++	"Doctrine": "Принципы практики",
++	"Style": "Стиль"
+ } as const;
+ 
+ type UiLocale = "en" | "ru";
