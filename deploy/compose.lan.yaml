@@ -37,7 +37,7 @@ services:
       - source: gateway
         target: /etc/caddy/Caddyfile
   learnharness:
-    image: ghcr.io/maelsprower/learnharness-mvp@sha256:8fb6115628a445b8a2a7eee70e2f3c766786ceb63fd5efde2948c737d6c17af8
+    image: ghcr.io/maelsprower/learnharness-mvp@sha256:b548de52f7b55655838ec7e3422e18fae4d7925618e7e48f3d470db6876873dd
     platform: linux/amd64
     init: true
     restart: unless-stopped
@@ -55,9 +55,10 @@ services:
       LH_MODEL_CONTEXT: "65536"
       LH_MODEL_MAX_OUTPUT: "4096"
       LH_COMPACTION_THRESHOLD: "32768"
-      # Если есть свой SearXNG, раскомментируйте обе строки и задайте адрес:
-      # LH_SEARCH_ENGINE: searxng
-      # SEARXNG_BASE_URL: "http://192.168.1.50:8080"
+      # Адрес своего SearXNG. Оставьте пустым, если поиск не нужен.
+      # Пример: "http://192.168.1.50:8080"
+      SEARXNG_BASE_URL: ""
+      SEARXNG_LANGUAGE: "ru-RU"
     volumes:
       - learner-data:/data
 configs:
