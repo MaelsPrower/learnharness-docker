@@ -24,3 +24,6 @@
 0023-handle-search-status-unmount-in-browser-smoke.patch
 0024-localize-search-provider-status.patch
 0025-localize-session-status-and-dictation.patch
+0026-fix-managed-defaults-and-localize-lan-surfaces.patch
+0027-localize-controls-and-enable-browser-text-picker.patch
+0028-allow-optional-searxng-address-in-compose.patch

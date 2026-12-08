@@ -1,0 +1,425 @@
+diff --git a/components/chain-table.tsx b/components/chain-table.tsx
+index 2174c8b..2f520d5 100644
+--- a/components/chain-table.tsx
++++ b/components/chain-table.tsx
+@@ -54,6 +54,7 @@
+  * Read-only toward the graph.
+  */
+ 
++import { useUiText } from "@/components/ui-locale";
+ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+ import {
+ 	ChevronDownIcon,
+@@ -167,6 +168,7 @@ export function ChainTableBody({
+ 	selectMode?: boolean;
+ 	onSelect?: () => void;
+ }) {
++	const t = useUiText();
+ 	const [creatingFolder, setCreatingFolder] = useState(false);
+ 	const tableRef = useRef<HTMLDivElement>(null);
+ 	const searchRef = useRef<HTMLInputElement>(null);
+@@ -320,9 +322,9 @@ export function ChainTableBody({
+ 			    law: later in the DOM). */}
+ 			<TopBar sidebarToggle={!pickerChrome}>
+ 				<span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+-					{chains.length} {chains.length === 1 ? "chain" : "chains"} · {nodes.length} {nodes.length === 1 ? "node" : "nodes"}
++					{chains.length} {chains.length === 1 ? t("chain") : t("chains")} · {nodes.length} {nodes.length === 1 ? t("node") : t("nodes")}
+ 				</span>
+-				{onOrganizationChange && <button type="button" aria-label="Add folder" data-testid="add-source-folder"
++				{onOrganizationChange && <button type="button" aria-label={t("Add folder")} data-testid="add-source-folder"
+ 					onClick={() => setCreatingFolder(true)} className="lh-no-drag rounded-lg p-2 text-muted-foreground hover:bg-accent"><FolderPlusIcon className="size-4" /></button>}
+ 				<div className="relative shrink-0">
+ 					<SearchIcon className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+@@ -331,8 +333,8 @@ export function ChainTableBody({
+ 						value={query}
+ 						data-testid="chain-table-search"
+ 						onChange={(e) => onQuery(e.target.value)}
+-						placeholder="Search nodes…"
+-						aria-label="Search nodes"
++						placeholder={t("Search nodes…")}
++						aria-label={t("Search nodes")}
+ 						spellCheck={false}
+ 						className="lh-no-drag h-8 w-56 rounded-lg border bg-background pl-8 pr-3 text-xs outline-none placeholder:text-muted-foreground focus:border-ring"
+ 					/>
+@@ -341,7 +343,7 @@ export function ChainTableBody({
+ 					type="button"
+ 					data-testid="chain-table-close"
+ 					onClick={onClose}
+-					aria-label="Close chains"
++					aria-label={t("Close chains")}
+ 					className="lh-no-drag flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-card/80 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+ 				>
+ 					<XIcon className="size-4" />
+@@ -365,7 +367,7 @@ export function ChainTableBody({
+ 						aria-sort={sort.col === "name" ? (sort.dir === 1 ? "ascending" : "descending") : "none"}
+ 						{...treeColumnLayout({ grow: true, align: "left", className: "flex items-center gap-1 transition-colors hover:text-foreground" })}
+ 					>
+-						Name {dirIcon("name")}
++						{t("Name")} {dirIcon("name")}
+ 					</button>
+ 					<button
+ 						type="button"
+@@ -374,7 +376,7 @@ export function ChainTableBody({
+ 						aria-sort={sort.col === "props" ? (sort.dir === 1 ? "ascending" : "descending") : "none"}
+ 						{...treeColumnLayout({ widthClassName: "w-14", align: "right", className: "flex items-center justify-end gap-1 transition-colors hover:text-foreground" })}
+ 					>
+-						Props {dirIcon("props")}
++						{t("Props")} {dirIcon("props")}
+ 					</button>
+ 					<button
+ 						type="button"
+@@ -383,7 +385,7 @@ export function ChainTableBody({
+ 						aria-sort={sort.col === "created" ? (sort.dir === 1 ? "ascending" : "descending") : "none"}
+ 						{...treeColumnLayout({ widthClassName: "w-20", align: "right", className: "flex items-center justify-end gap-1 transition-colors hover:text-foreground" })}
+ 					>
+-						Created {dirIcon("created")}
++						{t("Created")} {dirIcon("created")}
+ 					</button>
+ 				</TreeHeader>
+ 
+@@ -396,7 +398,7 @@ export function ChainTableBody({
+ 				</div>}
+ 				{groups.length === 0 && (directory?.organization.folders.length ?? 0) === 0 && (
+ 					<div data-testid="chain-table-nomatch" className="px-4 pt-3 text-xs text-muted-foreground">
+-						No matching chains.
++						{t("No matching chains.")}
+ 					</div>
+ 				)}
+ 
+diff --git a/components/home.tsx b/components/home.tsx
+index 312a1fc..fd8c2a3 100644
+--- a/components/home.tsx
++++ b/components/home.tsx
+@@ -240,7 +240,7 @@ export function Home({
+ 									onClick={() => setSetupOpen(true)}
+ 									className="rounded-sm border border-border bg-card px-3 py-1.5 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50 hover:bg-accent cursor-pointer"
+ 								>
+-									Set up your models
++									{t("Set up your models")}
+ 								</button>
+ 							)
+ 						)}
+@@ -318,7 +318,7 @@ export function Home({
+ 										}
+ 									>
+ 										{m === "practice" ? <DumbbellIcon aria-hidden="true" className="size-3" /> : null}
+-										{m === "teach" ? "Teach" : "Practice"}
++										{m === "teach" ? t("Teach") : t("Practice")}
+ 									</button>
+ 								))}
+ 							</div>
+diff --git a/components/notes-import.tsx b/components/notes-import.tsx
+index 7dccc01..7cf9e1a 100644
+--- a/components/notes-import.tsx
++++ b/components/notes-import.tsx
+@@ -120,9 +120,9 @@ export function NotesImportControl({ importing, onImportFiles }: { importing: bo
+ 			</Hint>
+ 			{open && (
+ 				<div ref={panelRef} role="menu" aria-label={t("Extract files into the graph")} aria-describedby={hintId} style={{ zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order }} className="absolute right-0 top-full mt-1 w-52 rounded-lg border bg-card p-1 shadow-lg">
+-					<div role="none"><p id={hintId} className="px-2 py-1.5 text-xs leading-relaxed text-muted-foreground">For lessons, attach material to a session instead.</p></div>
++					<div role="none"><p id={hintId} className="px-2 py-1.5 text-xs leading-relaxed text-muted-foreground">{t("For lessons, attach material to a session instead.")}</p></div>
+ 					{choices.map(([label, input]) => <button key={label} type="button" role="menuitem" className="block w-full rounded px-2 py-1 text-left text-xs hover:bg-accent"
+-						onClick={() => { setOpen(false); input.current?.click(); }}>{label}</button>)}
++						onClick={() => { setOpen(false); input.current?.click(); }}>{t(label)}</button>)}
+ 				</div>
+ 			)}
+ 		</div>
+diff --git a/components/settings/agent-section.tsx b/components/settings/agent-section.tsx
+index 92a6a07..297db0f 100644
+--- a/components/settings/agent-section.tsx
++++ b/components/settings/agent-section.tsx
+@@ -86,11 +86,11 @@ import { NativeSubscriptionBackgroundAccess } from "./subscription-connections";
+ 
+ /** One slot's display identity — the tier's roster as the row hint rides
+  *  with the resolved default (owner: the hint ALWAYS names the default). */
+-const SLOT_META: Record<ModelSlotName, { label: string; roster: string }> = {
++const SLOT_META = {
+ 	strong: { label: "Strong", roster: "The main model for your sessions" },
+ 	cheap: { label: "Cheap", roster: "The assistants that research, build demos, and grade your work" },
+ 	vision: { label: "Vision", roster: "The assistants that draw and read PDFs" },
+-};
++} as const;
+ 
+ /** The owner's final toggleable-tool list (confirm with the user before
+  *  changing — the Teacher stream settled this 2026-09-19). */
+@@ -105,6 +105,7 @@ const CATALOG_REFRESH_MESSAGES: Record<ModelCatalogRefreshOutcome | "pending" |
+ };
+ 
+ function ModelCatalogRefreshRow() {
++	const t = useUiText();
+ 	const [state, setState] = useState<keyof typeof CATALOG_REFRESH_MESSAGES>();
+ 	const pending = state === "pending";
+ 	async function refresh() {
+@@ -112,12 +113,12 @@ function ModelCatalogRefreshRow() {
+ 		try { setState(await refreshRemoteModelCatalog()); }
+ 		catch { setState("failed"); }
+ 	}
+-	return <SettingsRow label="Model catalog" testid="model-catalog-refresh-row" hint={
++	return <SettingsRow label={t("Model catalog")} testid="model-catalog-refresh-row" hint={
+ 		<span role="status" className={state === "failed" ? "text-destructive" : undefined}>
+-			{state ? CATALOG_REFRESH_MESSAGES[state] : "Check Pi for new models"}
++			{state ? CATALOG_REFRESH_MESSAGES[state] : t("Check Pi for new models")}
+ 		</span>
+ 	}>
+-		<Button type="button" variant="outline" size="icon-sm" aria-label="Refresh model catalog" title="Refresh model catalog" aria-busy={pending}
++		<Button type="button" variant="outline" size="icon-sm" aria-label={t("Refresh model catalog")} title={t("Refresh model catalog")} aria-busy={pending}
+ 			disabled={pending} onClick={() => void refresh()}>
+ 			<RefreshCw aria-hidden="true" className={pending ? "animate-spin" : undefined} />
+ 		</Button>
+@@ -614,7 +615,7 @@ export function AgentSection({
+ 					aria-expanded={advancedModels}
+ 					onClick={() => { setAdvancedModels(!advancedModels); setOpenMenu(null); }}
+ 					className="mb-1 self-start text-xs text-muted-foreground hover:text-foreground"
+-				>{advancedModels ? "Hide advanced settings" : "Show advanced settings"}</button>
++				>{advancedModels ? t("Hide advanced settings") : t("Show advanced settings")}</button>
+ 				{catalogFailed && <p role="alert" className="text-xs text-error">Model catalog could not be loaded. Check the connection and retry. <button type="button" className="underline" onClick={refreshCatalog}>{t("Retry")}</button></p>}
+ 				{MODEL_SLOTS.map((slot) => {
+ 					const override = models?.[slot];
+@@ -637,8 +638,8 @@ export function AgentSection({
+ 					return (
+ 						<SettingsRow
+ 							key={slot}
+-							label={SLOT_META[slot].label}
+-							hint={SLOT_META[slot].roster}
++							label={t(SLOT_META[slot].label)}
++							hint={t(SLOT_META[slot].roster)}
+ 							testid={`slot-row-${slot}`}
+ 						>
+ 							{/* The anchor for the outside-click contract is the
+@@ -652,7 +653,7 @@ export function AgentSection({
+ 									value={modelId ? prettyModel(modelId) : ""}
+ 									hint={modelId ? `${provider}:${modelId}` : undefined}
+ 									emptyLabel="—"
+-									ariaLabel={`${SLOT_META[slot].label} model`}
++									ariaLabel={`${t(SLOT_META[slot].label)} model`}
+ 									testid={`slot-model-${slot}`}
+ 									open={thisMenuOpen === "model"}
+ 									onClick={() => setOpenMenu(thisMenuOpen === "model" ? null : { target: slot, kind: "model" })}
+@@ -664,7 +665,7 @@ export function AgentSection({
+ 									// what the engine build runs). Display-only until a pick writes.
+ 									value={thinking || (chosen ? defaultOrderLevel(levels) : "")}
+ 									emptyLabel="—"
+-									ariaLabel={`${SLOT_META[slot].label} thinking`}
++									ariaLabel={`${t(SLOT_META[slot].label)} thinking`}
+ 									testid={`slot-thinking-${slot}`}
+ 									open={thisMenuOpen === "thinking"}
+ 									onClick={() => setOpenMenu(thisMenuOpen === "thinking" ? null : { target: slot, kind: "thinking" })}
+@@ -673,7 +674,7 @@ export function AgentSection({
+ 								{advancedModels && <MenuTrigger
+ 									value={cacheRetentionLabel(override?.cacheRetention)}
+ 									emptyLabel="Cache: default"
+-									ariaLabel={`${SLOT_META[slot].label} cache retention`}
++									ariaLabel={`${t(SLOT_META[slot].label)} cache retention`}
+ 									testid={`slot-cache-${slot}`}
+ 									open={thisMenuOpen === "cache"}
+ 									disabled={!override?.model}
+@@ -748,7 +749,7 @@ export function AgentSection({
+ 				<ModelCatalogRefreshRow />
+ 				<SettingsRow
+ 					label={t("Concurrent worker requests")}
+-					hint="Maximum simultaneous background-worker model requests. Direct conversations are not limited."
++					hint={t("Maximum simultaneous background-worker model requests. Direct conversations are not limited.")}
+ 					testid="worker-request-concurrency-row"
+ 				>
+ 					<div
+@@ -795,7 +796,7 @@ export function AgentSection({
+ 					return (
+ 						<SettingsRow
+ 							label={t("Graph tools")}
+-							hint={graphOn ? "Lets the tutor consult your knowledge map between sessions" : "Graph is disabled"}
++							hint={graphOn ? t("Lets the tutor consult your knowledge map between sessions") : t("Graph is disabled")}
+ 							testid="graph-tools-row"
+ 							dimmed={!graphOn}
+ 						>
+diff --git a/components/settings/keys-section.tsx b/components/settings/keys-section.tsx
+index 4ab5e59..14759fc 100644
+--- a/components/settings/keys-section.tsx
++++ b/components/settings/keys-section.tsx
+@@ -380,8 +380,10 @@ export function KeysSection({
+ 	 *  while mounted too — the settings dialog's while-open retarget
+ 	 *  pattern. undefined = nothing seeded. */
+ 	initialRow,
++	managed = false,
+ }: {
+ 	initialRow?: string;
++	managed?: boolean;
+ }) {
+ 	const t = useUiText();
+ 	const [statuses, setStatuses] = useState<AuthKeyStatus[] | null>(null);
+@@ -560,7 +562,7 @@ export function KeysSection({
+ 					/>
+ 					</div>
+ 				)}
+-				{providers !== undefined && (
++				{!managed && providers !== undefined && (
+ 					<AddProviderRow
+ 						addable={custom?.baseUrl ? addable : [...addable, CUSTOM_PROVIDER_INFO]}
+ 						onPick={(p) => {
+@@ -593,6 +595,7 @@ export function KeysSection({
+ 				</div>}
+ 			</SettingsGroup>
+ 
++			{!managed && <>
+ 			<SettingsGroup label={t("Subscriptions")} testid="group-subscriptions">
+ 				<SubscriptionConnections />
+ 			</SettingsGroup>
+@@ -600,8 +603,9 @@ export function KeysSection({
+ 			<SettingsGroup label={t("External CLI")} testid="group-external-cli">
+ 				<ClaudeCodeInstallationStatus />
+ 			</SettingsGroup>
++			</>}
+ 
+-			{(["Dictation", "Search"] as const).map((label) => <SettingsGroup key={label} label={label} testid={label === "Dictation" ? "group-dictation" : "group-search"}>
++			{(["Dictation", "Search"] as const).map((label) => <SettingsGroup key={label} label={t(label)} testid={label === "Dictation" ? "group-dictation" : "group-search"}>
+ 				{label === "Search" && <SearxngStatus />}
+ 				{toolRows.filter((status) => label === "Dictation" ? status.id === "DEEPGRAM_API_KEY" : status.id !== "DEEPGRAM_API_KEY").map((status) => (
+ 					<KeyTableRow
+diff --git a/components/settings/settings-dialog.tsx b/components/settings/settings-dialog.tsx
+index e94bd28..ff8c32a 100644
+--- a/components/settings/settings-dialog.tsx
++++ b/components/settings/settings-dialog.tsx
+@@ -486,7 +486,7 @@ export function SettingsDialogBody({
+ 					data-testid="settings-content"
+ 				>
+ 					{managed && <p className="m-4 text-xs text-muted-foreground" role={managedError ? "alert" : "status"}>
+-						{managedError ?? "Серверный режим: модели, провайдеры, инструменты и лимиты управляются администратором. Измените конфигурацию контейнера для их настройки."}
++						{managedError ?? "Серверный режим: модели, ключи провайдеров, SearXNG и лимиты задаёт администратор в Compose."}
+ 					</p>}
+ 					{error && !activePluginId && selected !== "plugins" && selected !== "core-plugins" && (
+ 						<p
+@@ -534,7 +534,7 @@ export function SettingsDialogBody({
+ 							)}
+ 							{active === "keys" && (
+ 								<SettingsSection title={t("Providers")} testid="section-keys">
+-									<fieldset disabled={managed}><KeysSection initialRow={initialRow ?? undefined} /></fieldset>
++									<fieldset disabled={managed}><KeysSection managed={managed} initialRow={initialRow ?? undefined} /></fieldset>
+ 								</SettingsSection>
+ 							)}
+ 							{active === "agent" && (
+diff --git a/components/setup-cta.tsx b/components/setup-cta.tsx
+index c7e8dff..1e06500 100644
+--- a/components/setup-cta.tsx
++++ b/components/setup-cta.tsx
+@@ -15,6 +15,7 @@
+  * its own save), the same re-read pattern chat.tsx uses for "models".
+  */
+ 
++import { useUiText } from "@/components/ui-locale";
+ import { useEffect, useState } from "react";
+ import { CUSTOM_PROVIDER, type AuthKeyStatus, type ModelCatalogResponse } from "@/src/core";
+ import { classifyKeys, type ProviderKeyInfo } from "@/components/settings/keys-section";
+@@ -79,6 +80,7 @@ export function useZeroKeys(): boolean {
+  *  chain's copy. testid "setup-cta-keys" (the models CTA keeps
+  *  "setup-cta"; probes can tell them apart). */
+ export function ZeroKeysPill({ onOpen, inline = false }: { onOpen: () => void; inline?: boolean }) {
++	const t = useUiText();
+ 	const button = (
+ 		<button
+ 			type="button"
+@@ -86,7 +88,7 @@ export function ZeroKeysPill({ onOpen, inline = false }: { onOpen: () => void; i
+ 			onClick={onOpen}
+ 			className="rounded-sm border border-border bg-card px-3 py-1.5 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50 hover:bg-accent cursor-pointer"
+ 		>
+-			Add a provider key
++			{t("Add a provider key")}
+ 		</button>
+ 	);
+ 	return inline ? button : <div className="pointer-events-auto mb-2 flex justify-center">{button}</div>;
+diff --git a/components/sidebar.tsx b/components/sidebar.tsx
+index fbeda42..f0fc8a3 100644
+--- a/components/sidebar.tsx
++++ b/components/sidebar.tsx
+@@ -1022,10 +1022,10 @@ function SessionsSidebar() {
+ 						</div>
+ 					)}
+ 					{rows === null ? (
+-						<div className="px-4 py-4 text-xs text-muted-foreground">Loading…</div>
++						<div className="px-4 py-4 text-xs text-muted-foreground">{t("Loading…")}</div>
+ 					) : rows.length === 0 && (
+ 						<div className="px-4 py-4 text-xs text-muted-foreground">
+-							{query.trim() ? "No sessions match." : "No sessions yet."}
++							{query.trim() ? t("No sessions match.") : t("No sessions yet.")}
+ 						</div>
+ 					)}
+ 					{/* Empty space below the list: drop here to move out of all folders. */}
+diff --git a/components/ui-locale.tsx b/components/ui-locale.tsx
+index a0ea3d7..d495b39 100644
+--- a/components/ui-locale.tsx
++++ b/components/ui-locale.tsx
+@@ -155,7 +155,42 @@ const russian = {
+ 	"Working…": "Выполняется…",
+ 	"Dictate": "Диктовать",
+ 	"Stop dictation (Esc)": "Остановить диктовку (Esc)",
+-	"Stop dictation": "Остановить диктовку"
++	"Stop dictation": "Остановить диктовку",
++	"Teach": "Обучение",
++	"Set up your models": "Настроить модели",
++	"No sessions match.": "Подходящих сессий нет.",
++	"No sessions yet.": "Сессий пока нет.",
++	"Loading…": "Загрузка…",
++	"Add a provider key": "Добавить ключ провайдера",
++	"For lessons, attach material to a session instead.": "Для урока прикрепите материалы к сессии.",
++	"Files": "Файлы",
++	"Folder": "Папка",
++	"Search nodes…": "Поиск узлов…",
++	"Close chains": "Закрыть цепочки",
++	"No matching chains.": "Подходящих цепочек нет.",
++	"Name": "Название",
++	"Props": "Утверждения",
++	"Created": "Создано",
++	"chain": "цепочка",
++	"chains": "цепочек",
++	"node": "узел",
++	"nodes": "узлов",
++	"Dictation": "Диктовка",
++	"Search": "Поиск",
++	"Model catalog": "Каталог моделей",
++	"Refresh model catalog": "Обновить каталог моделей",
++	"Check Pi for new models": "Проверить наличие новых моделей",
++	"Show advanced settings": "Показать расширенные настройки",
++	"Hide advanced settings": "Скрыть расширенные настройки",
++	"Maximum simultaneous background-worker model requests. Direct conversations are not limited.": "Лимит одновременных запросов фоновых агентов. Прямые диалоги не ограничены.",
++	"Lets the tutor consult your knowledge map between sessions": "Позволяет наставнику использовать граф знаний между сессиями",
++	"Graph is disabled": "Граф отключён",
++	"Strong": "Основная",
++	"Cheap": "Экономичная",
++	"Vision": "Для изображений",
++	"The main model for your sessions": "Основная модель для учебных сессий",
++	"The assistants that research, build demos, and grade your work": "Модель для фоновых задач и проверки ответов",
++	"The assistants that draw and read PDFs": "Модель для анализа изображений и PDF"
+ } as const;
+ 
+ type UiLocale = "en" | "ru";
+diff --git a/src/core/server-edition.ts b/src/core/server-edition.ts
+index 4dcd390..c0c59d7 100644
+--- a/src/core/server-edition.ts
++++ b/src/core/server-edition.ts
+@@ -38,7 +38,7 @@ export function parseManagedConfig(env: Record<string, string | undefined>): Man
+ 		if ((!value && required) || (value && (value.length > 256 || /[\s\x00-\x1f]/.test(value)))) throw new Error(`Некорректный параметр ${name}`);
+ 		return value;
+ 	};
+-	const context = whole(env, "LH_MODEL_CONTEXT", 8192);
++	const context = whole(env, "LH_MODEL_CONTEXT", 65536);
+ 	const maxTokens = whole(env, "LH_MODEL_MAX_OUTPUT", Math.min(4096, Math.floor(context / 2)));
+ 	const compactionThreshold = whole(env, "LH_COMPACTION_THRESHOLD", 32768);
+ 	if (compactionThreshold < COMPACTION_THRESHOLD_FLOOR) throw new Error("LH_COMPACTION_THRESHOLD должен быть не меньше 32000");
+diff --git a/tests/server-edition.test.ts b/tests/server-edition.test.ts
+index c8aa5bf..9df759b 100644
+--- a/tests/server-edition.test.ts
++++ b/tests/server-edition.test.ts
+@@ -26,6 +26,15 @@ test("managed env is strict, secret-free, supports optional vision and conservat
+ 	assert.ok(!JSON.stringify(parseManagedConfig({ ...valid, CUSTOM_OPENAI_API_KEY: "secret" })).includes("secret"));
+ });
+ 
++test("managed Compose can omit model budgets without disabling initialization", () => {
++	const { LH_MODEL_CONTEXT: _context, ...defaults } = valid;
++	const config = parseManagedConfig(defaults)!;
++	assert.equal(config.context, 65_536);
++	assert.equal(config.maxTokens, 4096);
++	assert.equal(config.compactionThreshold, 32_768);
++	assert.ok(config.maxTokens + config.compactionThreshold <= config.context);
++});
++
+ test("managed policy rejects encoded protected paths and external connections but permits lesson reads/writes", () => {
+ 	for (const url of ["/api/keys/OPENAI_API_KEY", "/api/custom-provider", "/api/models", "/api/settings/claudeCode", "/api/settings/agent", "/api/settings/%61gent", "/api/plugins/example"]) {
+ 		assert.ok(managedRequestRefusal(new Request(`http://localhost${url}`, { method: "POST" }), valid));
