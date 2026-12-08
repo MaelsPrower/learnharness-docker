@@ -52,6 +52,12 @@ services:
       CUSTOM_OPENAI_API_KEY: "REPLACE_WITH_YOUR_API_KEY"
       LH_MODEL_STRONG: "REPLACE_WITH_MODEL_ID"
       LH_MODEL_CHEAP: "REPLACE_WITH_MODEL_ID"
+      LH_MODEL_CONTEXT: "8192"
+      LH_MODEL_MAX_OUTPUT: "4096"
+      LH_COMPACTION_THRESHOLD: "4096"
+      # Если есть свой SearXNG, раскомментируйте обе строки и задайте адрес:
+      # LH_SEARCH_ENGINE: searxng
+      # SEARXNG_BASE_URL: "http://192.168.1.50:8080"
     volumes:
       - learner-data:/data
 configs:
