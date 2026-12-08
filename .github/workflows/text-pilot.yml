@@ -1,0 +1,134 @@
+name: Publish LAN UI test image
+on:
+  push:
+    branches: [mvp-lan-ui-8717aef]
+    paths: [.github/workflows/text-pilot.yml]
+permissions:
+  contents: read
+  packages: write
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '26.14.0'
+      - run: node --test tests/*.test.mjs
+      - name: Record build environment
+        run: |
+          mkdir -p .build/docker-evidence
+          docker info > .build/docker-evidence/docker-info.txt
+          df -h > .build/docker-evidence/disk-before.txt
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Build Linux amd64 image locally
+        id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: learnharness:docker-check
+          build-args: |
+            SOURCE_REVISION=${{ github.sha }}
+            INSTALL_CHROMIUM=false
+      - name: Verify the selected browser profile
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          INSTALL_CHROMIUM: "false"
+        run: |
+          docker run --rm --network none --entrypoint sh learnharness:docker-check -ec '
+            if [ "$1" = true ]; then
+              test -x /usr/bin/chromium
+            else
+              test ! -e /usr/bin/chromium
+              ! dpkg-query -W -f="\${db:Status-Status}" libxml2 2>/dev/null | grep -qx installed
+            fi
+          ' profile "$INSTALL_CHROMIUM"
+      - name: Save build identity
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          BUILD_METADATA: ${{ steps.build.outputs.metadata }}
+          SOURCE_REVISION: ${{ github.sha }}
+        run: |
+          printf '%s\n' "$BUILD_METADATA" > .build/docker-evidence/build-metadata.json
+          printf '%s\n' "$SOURCE_REVISION" > .build/docker-evidence/source-revision.txt
+      - name: Check offline container and SIGTERM
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          SOURCE_REVISION: ${{ github.sha }}
+        run: node scripts/check-docker-image.mjs learnharness:docker-check .build/docker-evidence "$SOURCE_REVISION"
+      - name: Verify isolation between instance data volumes
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          mkdir -p .build/docker-evidence
+          bash scripts/check-docker-data-isolation.sh learnharness:docker-check | tee .build/docker-evidence/data-isolation.txt
+      - name: Verify HTTPS login against two LearnHarness containers
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          bash scripts/check-dockhand-gateway.sh learnharness:docker-check | tee .build/docker-evidence/gateway-check.txt
+      - name: Install checksummed Trivy once with bounded download retries
+        id: trivy
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          TRIVY_DIR: ${{ runner.temp }}/learnharness-trivy
+        run: |
+          mkdir -p "$TRIVY_DIR"
+          curl --fail --location --retry 3 --retry-all-errors --retry-delay 2 \
+            --connect-timeout 10 --max-time 90 \
+            https://github.com/aquasecurity/trivy/releases/download/v0.69.3/trivy_0.69.3_Linux-64bit.tar.gz \
+            --output "$TRIVY_DIR/trivy_0.69.3_Linux-64bit.tar.gz"
+          (cd "$TRIVY_DIR" && sha256sum --check "$GITHUB_WORKSPACE/config/trivy-linux-amd64.sha256" && tar -xzf trivy_0.69.3_Linux-64bit.tar.gz trivy)
+          "$TRIVY_DIR/trivy" --version | tee .build/docker-evidence/trivy-version.txt
+          cp config/trivy-linux-amd64.sha256 .build/docker-evidence/
+          echo "$TRIVY_DIR" >> "$GITHUB_PATH"
+      - name: Scan image for HIGH and CRITICAL vulnerabilities and secrets
+        if: ${{ !cancelled() && steps.trivy.outcome == 'success' }}
+        run: |
+          trivy image --image-src docker --cache-dir "$RUNNER_TEMP/trivy-cache" --timeout 10m \
+            --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed=false --exit-code 0 \
+            --format json --output .build/docker-evidence/trivy.json learnharness:docker-check
+      - name: Generate CycloneDX SBOM even when a gate fails
+        if: ${{ !cancelled() && steps.trivy.outcome == 'success' }}
+        run: |
+          trivy image --image-src docker --cache-dir "$RUNNER_TEMP/trivy-cache" --timeout 10m \
+            --format cyclonedx --output .build/docker-evidence/sbom.cdx.json learnharness:docker-check
+      - name: Check text pilot publication criteria
+        run: |
+          jq -e '
+            (.Results | type == "array" and length > 0) and
+            ([.Results[].Secrets[]?] | length == 0) and
+            ([.Results[].Vulnerabilities[]? |
+              select(.Severity == "CRITICAL" or ((.FixedVersion // "") != ""))] | length == 0)
+          ' .build/docker-evidence/trivy.json
+      - name: Publish scoped text pilot tag
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          image=ghcr.io/maelsprower/learnharness-mvp:lan-ui-8717aef
+          docker tag learnharness:docker-check "$image"
+          docker push "$image" | tee .build/docker-evidence/push.txt
+          docker buildx imagetools inspect "$image" | tee .build/docker-evidence/registry.txt
+      - name: Record remaining disk space
+        if: always()
+        run: |
+          mkdir -p .build/docker-evidence
+          df -h > .build/docker-evidence/disk-after.txt
+      - name: Summarize smoke and security evidence
+        if: always()
+        run: node scripts/summarize-docker-check.mjs .build/docker-evidence
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: text-pilot-evidence
+          path: .build/docker-evidence
+          if-no-files-found: error
+          retention-days: 7
