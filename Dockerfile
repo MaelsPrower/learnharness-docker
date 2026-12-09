@@ -20,7 +20,21 @@ RUN npm run build \
 # Retain the same user and volume ownership for upgrades of existing LAN stacks.
 RUN install -d -o 1000 -g 1000 /runtime-data/learning /runtime-home/node
 
+# The pinned distroless image predates the Debian glibc security update.
+# Overlay the signed Debian package and its inventory together for accurate scans.
+FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS runtime-security
+WORKDIR /security
+RUN apt-get update \
+    && apt-get download libc6 \
+    && dpkg --compare-versions "$(dpkg-deb -f libc6_*.deb Version)" ge '2.41-12+deb13u6' \
+    && dpkg-deb -x libc6_*.deb /runtime-root \
+    && dpkg-deb -e libc6_*.deb control \
+    && install -d /runtime-root/var/lib/dpkg/status.d \
+    && cp control/control /runtime-root/var/lib/dpkg/status.d/libc6 \
+    && cp control/md5sums /runtime-root/var/lib/dpkg/status.d/libc6.md5sums
+
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:46bae1955087b0be4992274c775bbc94896c664fad4a45c0ab0cbbb6d4cf47ea AS runtime-false
+COPY --from=runtime-security /runtime-root/ /
 COPY --from=build /usr/local/bin/node /usr/local/bin/node
 COPY --from=build /etc/passwd /etc/group /etc/
 COPY --from=build --chown=1000:1000 /runtime-home/ /home/
