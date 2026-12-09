@@ -18,7 +18,7 @@ RUN npm run build \
     && node scripts/build-server.mjs
 
 # Retain the same user and volume ownership for upgrades of existing LAN stacks.
-RUN install -d -o 1000 -g 1000 /runtime-data/learning /runtime-home/node
+RUN install -d -o 1000 -g 1000 /runtime-directories/data/learning /runtime-directories/home/node
 
 # The pinned distroless image predates the Debian glibc security update.
 # Overlay the signed Debian package and its inventory together for accurate scans.
@@ -37,8 +37,7 @@ FROM gcr.io/distroless/cc-debian13:nonroot@sha256:46bae1955087b0be4992274c775bbc
 COPY --from=runtime-security /runtime-root/ /
 COPY --from=build /usr/local/bin/node /usr/local/bin/node
 COPY --from=build /etc/passwd /etc/group /etc/
-COPY --from=build --chown=1000:1000 /runtime-home/ /home/
-COPY --from=build --chown=1000:1000 /runtime-data/ /data/
+COPY --from=build --chown=1000:1000 /runtime-directories/ /
 ENV HOME=/home/node
 
 FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS runtime-true
@@ -68,6 +67,6 @@ VOLUME ["/data"]
 EXPOSE 3000
 # Liveness is independent of model/search availability. Deployment readiness is separate.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:3000/api/settings',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD ["node", "-e", "fetch('http://127.0.0.1:3000/api/settings',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 ENTRYPOINT []
 CMD ["node", "server.js"]
