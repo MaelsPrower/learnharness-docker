@@ -50,7 +50,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates chromium fonts-dejavu-core fonts-liberation \
     && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
     && rm -rf /var/lib/apt/lists/* \
-    && install -d -o 1000 -g 1000 /data/learning
+    && install -d -o 1000 -g 1000 /data /data/learning
 
 FROM runtime-${INSTALL_CHROMIUM} AS runtime
 ARG SOURCE_REVISION=unknown
