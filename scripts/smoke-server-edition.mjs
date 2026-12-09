@@ -152,6 +152,7 @@ try {
     });
     await page.goto(base, { waitUntil: 'domcontentloaded' });
     assert.equal(await page.$eval('html', element => element.lang), 'ru');
+    assert.equal(await page.title(), "RCS-Center");
     const teaching = await page.waitForSelector('[data-testid="new-session"]', { visible: true });
     assert.equal(await teaching.evaluate(element => element.getAttribute('title')), 'Обучение');
     const practice = await page.waitForSelector('[data-testid="new-session-practice"]', { visible: true });

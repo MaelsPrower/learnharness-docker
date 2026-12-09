@@ -50,14 +50,16 @@ jobs:
         env:
           INSTALL_CHROMIUM: ${{ matrix.install_chromium }}
         run: |
-          docker run --rm --network none --entrypoint sh learnharness:docker-check -ec '
-            if [ "$1" = true ]; then
-              test -x /usr/bin/chromium
-            else
-              test ! -e /usr/bin/chromium
-              ! dpkg-query -W -f="\${db:Status-Status}" libxml2 2>/dev/null | grep -qx installed
-            fi
-          ' profile "$INSTALL_CHROMIUM"
+          docker run --rm --network none --entrypoint node learnharness:docker-check -e '
+            const assert = require("node:assert/strict");
+            const { existsSync } = require("node:fs");
+            const browser = process.argv[1] === "true";
+            assert.equal(existsSync("/usr/bin/chromium"), browser);
+            if (!browser) {
+              assert.equal(existsSync("/bin/sh"), false);
+              assert.equal(existsSync("/usr/local/bin/npm"), false);
+            }
+          ' "$INSTALL_CHROMIUM"
       - name: Save build identity
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:

@@ -1,3 +1,5 @@
+# Keep both profiles selectable through the existing build argument.
+ARG INSTALL_CHROMIUM=true
 # The manifest pins the multi-platform index; release builds select linux/amd64.
 FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS build
 ENV NEXT_TELEMETRY_DISABLED=1 ELECTRON_SKIP_BINARY_DOWNLOAD=1
@@ -15,37 +17,43 @@ RUN npm run build \
     && node scripts/smoke-provider-runtime.mjs \
     && node scripts/build-server.mjs
 
-FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS runtime
+# Retain the same user and volume ownership for upgrades of existing LAN stacks.
+RUN install -d -o 1000 -g 1000 /runtime-data/learning /runtime-home/node
+
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:46bae1955087b0be4992274c775bbc94896c664fad4a45c0ab0cbbb6d4cf47ea AS runtime-false
+COPY --from=build /usr/local/bin/node /usr/local/bin/node
+COPY --from=build /etc/passwd /etc/group /etc/
+COPY --from=build --chown=1000:1000 /runtime-home/ /home/
+COPY --from=build --chown=1000:1000 /runtime-data/ /data/
+ENV HOME=/home/node
+
+FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS runtime-true
+ENV CHROME_PATH=/usr/bin/chromium
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends ca-certificates chromium fonts-dejavu-core fonts-liberation \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
+    && rm -rf /var/lib/apt/lists/* \
+    && install -d -o 1000 -g 1000 /data/learning
+
+FROM runtime-${INSTALL_CHROMIUM} AS runtime
 ARG SOURCE_REVISION=unknown
-ARG INSTALL_CHROMIUM=true
-LABEL org.opencontainers.image.title="LearnHarness Server Edition" \
+LABEL org.opencontainers.image.title="RCS-Center" \
       org.opencontainers.image.source="https://github.com/MaelsPrower/learnharness-docker" \
       org.opencontainers.image.revision=$SOURCE_REVISION \
       org.opencontainers.image.version="0.8.0-rcs-dev" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.learnharness.upstream.revision="0aecb368fd47d4ad679949664c581cff74f9cce2"
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 LH_DATA_DIR=/data/learning \
-    LH_AUTH_FILE=/data/auth.json HOSTNAME=0.0.0.0 PORT=3000 CHROME_PATH=/usr/bin/chromium
-# The standalone server uses node directly. Keep npm and its bundled tar out
-# of the runtime filesystem, and pick up available Debian security updates.
-RUN apt-get update \
-    && apt-get upgrade -y --no-install-recommends \
-    && case "$INSTALL_CHROMIUM" in \
-         true) browser_packages="chromium fonts-dejavu-core fonts-liberation" ;; \
-         false) browser_packages="" ;; \
-         *) echo "INSTALL_CHROMIUM must be true or false" >&2; exit 1 ;; \
-       esac \
-    && apt-get install -y --no-install-recommends ca-certificates $browser_packages \
-    && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
-    && rm -rf /var/lib/apt/lists/* \
-    && mkdir -p /data/learning && chown -R node:node /data
+    LH_AUTH_FILE=/data/auth.json HOSTNAME=0.0.0.0 PORT=3000
 WORKDIR /app
-COPY --from=build --chown=node:node /source/.next/standalone/ ./
+COPY --from=build --chown=1000:1000 /source/.next/standalone/ ./
 COPY --from=build /source/LICENSE /usr/share/doc/learnharness/LICENSE
-USER node
+USER 1000:1000
 VOLUME ["/data"]
 EXPOSE 3000
 # Liveness is independent of model/search availability. Deployment readiness is separate.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:3000/api/settings',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+ENTRYPOINT []
 CMD ["node", "server.js"]
