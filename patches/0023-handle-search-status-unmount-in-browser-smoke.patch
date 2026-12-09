@@ -1,0 +1,29 @@
+diff --git a/scripts/smoke-plugin-browser.mjs b/scripts/smoke-plugin-browser.mjs
+index 1526de9..8613eba 100644
+--- a/scripts/smoke-plugin-browser.mjs
++++ b/scripts/smoke-plugin-browser.mjs
+@@ -223,6 +223,15 @@ export async function verifyPluginBrowser(url, options = {}) {
+ 			&& entry.failure?.errorText === "net::ERR_ABORTED"
+ 			&& ["controlled knowledge bubble and full-content shared picker", "knowledge picker retains normal source rename/folder/drag editing", "SPA Home navigation and view reattach", "public dialog-origin picker foreground", "fresh Settings nests above an active main picker", "custom Settings-origin picker foreground"].includes(entry.requestStage ?? entry.stage);
+ 	};
++	// SearxngStatus cancels its own search capability read when Settings
++	// unmounts during the transition to a session. Keep other failures fatal.
++	const expectedSearchStatusAbort = entry => {
++		const target = new URL(entry.url);
++		return entry.method === "GET" && target.origin === base
++			&& target.pathname === "/api/search" && !target.search
++			&& entry.failure?.errorText === "net::ERR_ABORTED"
++			&& (entry.requestStage ?? entry.stage) === "session extensions: surfaces and image-only message";
++	};
+ 	// SessionModel deliberately reader.cancel()s after its explicit SSE [DONE]
+ 	// terminal. Admit only this chat's exact successful terminal streams: CDP
+ 	// must have observed the complete protocol and the same ERR_ABORTED.
+@@ -252,7 +261,7 @@ export async function verifyPluginBrowser(url, options = {}) {
+ 		}
+ 		assert.deepEqual(evidence.pageErrors, [], "Browser page errors were emitted");
+ 		assert.deepEqual(evidence.console.filter(entry => (entry.type === "error" || entry.type === "assert") && !expectedFixtureConsole(entry)), [], "Unexpected browser console errors were emitted");
+-		assert.deepEqual(evidence.failedRequests.filter(entry => !expectedFrameworkAbort(entry) && !expectedPickerReadAbort(entry) && !expectedQuestionReadAbort(entry)), [], "Unexpected browser requests failed (see network evidence)");
++		assert.deepEqual(evidence.failedRequests.filter(entry => !expectedFrameworkAbort(entry) && !expectedPickerReadAbort(entry) && !expectedSearchStatusAbort(entry) && !expectedQuestionReadAbort(entry)), [], "Unexpected browser requests failed (see network evidence)");
+ 		assert.deepEqual(evidence.blockedRequests, [], "The app attempted an off-origin request; provider/account access is forbidden in this smoke");
+ 		assert.deepEqual(evidence.responses.filter(entry => entry.status >= 400 && !expectedFixtureResponse(entry)), [], "The live app received unexpected unsuccessful HTTP responses");
+ 	};

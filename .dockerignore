@@ -1,0 +1,9 @@
+**
+!Dockerfile
+!UPSTREAM_VERSION
+!config/
+!config/upstream.json
+!scripts/
+!scripts/prepare-source.mjs
+!patches/
+!patches/**

@@ -1,0 +1,12 @@
+diff --git a/components/settings/settings-dialog.tsx b/components/settings/settings-dialog.tsx
+index 1f11a98..35d32ea 100644
+--- a/components/settings/settings-dialog.tsx
++++ b/components/settings/settings-dialog.tsx
+@@ -511,6 +511,7 @@ export function SettingsDialogBody({
+ 									title="General"
+ 									testid="section-general"
+ 								>
++									<a className="text-xs underline" href="https://github.com/MaelsPrower/learnharness-docker" target="_blank" rel="noopener noreferrer">Исходный код и инструкции сборки — AGPL-3.0</a>
+ 									<label className="flex items-center justify-between gap-4 text-sm">
+ 										Язык обучения
+ 										<select aria-label="Язык обучения" value={record.general?.learningLanguage ?? defaultLearningLanguage}

@@ -1,0 +1,63 @@
+name: Approve stable release
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_run:
+        description: Successful Candidate workflow run ID
+        required: true
+      version:
+        description: New release tag, e.g. 0.8.0-rcs.1
+        required: true
+      approve_latest:
+        description: I approve promoting this tested candidate to latest
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: learnharness-stable
+  cancel-in-progress: false
+jobs:
+  promote:
+    if: inputs.approve_latest && github.ref == 'refs/heads/main'
+    environment: stable
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify evidence and promote same digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE_RUN" =~ ^[0-9]+$ ]]
+          [[ "$VERSION" =~ ^0\.8\.0-rcs\.[1-9][0-9]*$ ]]
+          gh api "repos/$REPOSITORY/actions/runs/$CANDIDATE_RUN" > run.json
+          jq -e '.conclusion == "success" and .event == "workflow_dispatch" and .head_branch == "main" and .path == ".github/workflows/build.yml"' run.json
+          gh run download "$CANDIDATE_RUN" -R "$REPOSITORY" -n candidate-digest
+          IMAGE="ghcr.io/${REPOSITORY,,}"
+          DIGEST=$(cat candidate-digest.txt)
+          [[ "$DIGEST" == "$IMAGE"@sha256:* ]]
+          HASH="${DIGEST#"$IMAGE"@sha256:}"
+          [[ "$HASH" =~ ^[a-f0-9]{64}$ ]]
+          if docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null 2>inspect.err; then
+            echo 'Release tag exists; refusing overwrite' >&2
+            exit 1
+          fi
+          ERROR=$(cat inspect.err)
+          [[ "$ERROR" == *'not found'* || "$ERROR" == *'manifest unknown'* ]] || { cat inspect.err >&2; exit 1; }
+          docker buildx imagetools create --tag "$IMAGE:$VERSION" "$DIGEST"
+          docker buildx imagetools create --tag "$IMAGE:latest" "$DIGEST"
+          printf 'Promoted %s to %s and latest\n' "$DIGEST" "$VERSION" >> "$GITHUB_STEP_SUMMARY"

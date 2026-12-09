@@ -1,0 +1,129 @@
+diff --git a/components/dictation.tsx b/components/dictation.tsx
+index b9a16ee..3221602 100644
+--- a/components/dictation.tsx
++++ b/components/dictation.tsx
+@@ -1,5 +1,6 @@
+ "use client";
+ 
++import { useUiText } from "@/components/ui-locale";
+ import { useCallback, useEffect, useRef, useState } from "react";
+ import { Loader2Icon, MicIcon } from "lucide-react";
+ import { useSettingsDialog } from "@/components/settings/settings-dialog";
+@@ -757,6 +758,7 @@ export function useDictation({ append, destination = "primary", disabled = false
+  *             (full text in the tooltip), cleared on the next click.
+  */
+ export function DictationBar({ dictation, disabled = false }: { dictation: Dictation; disabled?: boolean }) {
++	const t = useUiText();
+ 	const { phase, error, levelRef, toggle, active, clearError, blocked } = dictation;
+ 	const { open: openSettings } = useSettingsDialog();
+ 	/** The keyless click (zero-keys wave, owner dictation trio): the errored
+@@ -809,7 +811,7 @@ export function DictationBar({ dictation, disabled = false }: { dictation: Dicta
+ 		return (
+ 			<Hint
+ 				// The error line truncates in the button; its tooltip reveals it.
+-				label={error ?? "Dictate"}
++				label={error ?? t("Dictate")}
+ 				action={error ? undefined : "toggle-dictation"}
+ 				side="top"
+ 			>
+@@ -829,7 +831,7 @@ export function DictationBar({ dictation, disabled = false }: { dictation: Dicta
+ 					className="flex h-7 w-full items-center justify-center gap-1.5 rounded-md border border-border/50 bg-card/50 text-xs text-muted-foreground/70 shadow-lg backdrop-blur transition-colors hover:border-border hover:text-muted-foreground"
+ 				>
+ 					<MicIcon className="size-3.5" />
+-					<span className="max-w-full truncate">{error ?? "Dictate"}</span>
++					<span className="max-w-full truncate">{error ?? t("Dictate")}</span>
+ 				</button>
+ 			</Hint>
+ 		);
+@@ -837,12 +839,12 @@ export function DictationBar({ dictation, disabled = false }: { dictation: Dicta
+ 
+ 	return (
+ 		<div className="flex w-full min-w-0 items-center gap-2" data-testid="dictation-bar">
+-			<Hint label="Stop dictation (Esc)" side="top">
++			<Hint label={t("Stop dictation (Esc)")} side="top">
+ 				<button
+ 					type="button"
+ 					onClick={toggle}
+ 					disabled={phase === "stopping"}
+-					aria-label="Stop dictation"
++					aria-label={t("Stop dictation")}
+ 					data-testid="dictation-toggle"
+ 					className="flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-destructive/10 px-2 text-xs font-medium text-destructive transition-colors hover:bg-destructive/20"
+ 				>
+diff --git a/components/sidebar.tsx b/components/sidebar.tsx
+index a1ff961..fbeda42 100644
+--- a/components/sidebar.tsx
++++ b/components/sidebar.tsx
+@@ -291,13 +291,13 @@ export function timeAgo(iso: string, now = new Date()): string {
+  *  typography round 5): it informed no decision — clutter. messageCount
+  *  still rides the API payload, so this is a one-line flip back if it's
+  *  ever wanted. */
+-function sessionMeta(chat: ChatListItem): string {
+-	if (chat.compacting) return `Compacting context · ${timeAgo(chat.updatedAt)}`;
+-	if (chat.pendingQuestion) return `Waiting for input · ${timeAgo(chat.updatedAt)}`;
++function sessionMeta(chat: ChatListItem, t: ReturnType<typeof useUiText>): string {
++	if (chat.compacting) return `${t("Compacting context")} · ${timeAgo(chat.updatedAt)}`;
++	if (chat.pendingQuestion) return `${t("Waiting for input")} · ${timeAgo(chat.updatedAt)}`;
+ 	if ((chat.kind ?? "teach") === "practice" && chat.pendingProblem) {
+-		return `Problem waiting · ${timeAgo(chat.updatedAt)}`;
++		return `${t("Problem waiting")} · ${timeAgo(chat.updatedAt)}`;
+ 	}
+-	if (chat.busy) return "Working…";
++	if (chat.busy) return t("Working…");
+ 	return timeAgo(chat.updatedAt);
+ }
+ 
+@@ -327,6 +327,7 @@ export function SessionRow({
+ 	/** Right-click opens the context menu (wave 6: Rename / Delete). */
+ 	onContextMenu?: (e: React.MouseEvent<HTMLButtonElement>) => void;
+ }) {
++	const t = useUiText();
+ 	return (
+ 		<button
+ 			type="button"
+@@ -345,7 +346,7 @@ export function SessionRow({
+ 			<SessionStatus busy={chat.busy || chat.compacting} />
+ 			<span className="min-w-0 flex-1">
+ 				<span className={cn("block truncate", sidebarNameFont(compact))}>{chat.title}</span>
+-				{!compact && <span className="block text-xs text-muted-foreground">{sessionMeta(chat)}</span>}
++				{!compact && <span className="block text-xs text-muted-foreground">{sessionMeta(chat, t)}</span>}
+ 			</span>
+ 			{/* The dumbbell rides the FAR RIGHT (owner round 6, 2026-10-05) —
+ 			    was left of the name; right-aligned keeps the titles flush with
+@@ -362,6 +363,7 @@ export function SessionRow({
+  *  "replace", the header rename's rule), Enter/blur commits, Esc discards.
+  *  The row retains the list's density mid-edit. */
+ export function RenameRow({ chat, onCommit, onCancel, depth = 0, compact = false }: { chat: ChatListItem; onCommit: (next: string) => void; onCancel: () => void; depth?: number; compact?: boolean }) {
++	const t = useUiText();
+ 	const [draft, setDraft] = useState(chat.title);
+ 	const interactions = useOptionalInteractionLayers();
+ 	const inputRef = useRef<HTMLInputElement | null>(null);
+@@ -405,7 +407,7 @@ export function RenameRow({ chat, onCommit, onCancel, depth = 0, compact = false
+ 					data-testid="session-rename-input"
+ 					className={cn("w-full min-w-0 truncate border-0 border-b border-border bg-transparent px-0 text-foreground outline-none", compact ? sidebarNameFont(true) : "lh-input")}
+ 				/>
+-				{!compact && <span className="block truncate text-xs text-muted-foreground">{sessionMeta(chat)}</span>}
++				{!compact && <span className="block truncate text-xs text-muted-foreground">{sessionMeta(chat, t)}</span>}
+ 			</span>
+ 		</div>
+ 	);
+diff --git a/components/ui-locale.tsx b/components/ui-locale.tsx
+index 0828357..a0ea3d7 100644
+--- a/components/ui-locale.tsx
++++ b/components/ui-locale.tsx
+@@ -148,7 +148,14 @@ const russian = {
+ 	"Reasoning effort: Not supported": "Рассуждения: не поддерживаются",
+ 	"Configured by the administrator": "настроен администратором",
+ 	"Not configured": "не настроен",
+-	"No API key is required.": "API-ключ не требуется."
++	"No API key is required.": "API-ключ не требуется.",
++	"Compacting context": "Сжатие контекста",
++	"Waiting for input": "Ожидает ответа",
++	"Problem waiting": "Ожидает решения",
++	"Working…": "Выполняется…",
++	"Dictate": "Диктовать",
++	"Stop dictation (Esc)": "Остановить диктовку (Esc)",
++	"Stop dictation": "Остановить диктовку"
+ } as const;
+ 
+ type UiLocale = "en" | "ru";

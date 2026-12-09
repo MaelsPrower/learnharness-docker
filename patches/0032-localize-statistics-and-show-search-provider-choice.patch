@@ -1,0 +1,164 @@
+diff --git a/components/settings/keys-section.tsx b/components/settings/keys-section.tsx
+index 097546a..6e09ca3 100644
+--- a/components/settings/keys-section.tsx
++++ b/components/settings/keys-section.tsx
+@@ -605,7 +605,7 @@ export function KeysSection({
+ 			</SettingsGroup>
+ 			</>}
+ 
+-			{(["Dictation", "Search"] as const).map((label) => <SettingsGroup key={label} label={t(label)} testid={label === "Dictation" ? "group-dictation" : "group-search"}>
++			{(["Dictation", "Search"] as const).filter(label => !managed || label !== "Search").map((label) => <SettingsGroup key={label} label={t(label)} testid={label === "Dictation" ? "group-dictation" : "group-search"}>
+ 				{label === "Search" && <SearxngStatus />}
+ 				{toolRows.filter((status) => label === "Dictation" ? status.id === "DEEPGRAM_API_KEY" : status.id !== "DEEPGRAM_API_KEY").map((status) => (
+ 					<KeyTableRow
+diff --git a/components/settings/settings-dialog.tsx b/components/settings/settings-dialog.tsx
+index 7374478..7ebec21 100644
+--- a/components/settings/settings-dialog.tsx
++++ b/components/settings/settings-dialog.tsx
+@@ -414,6 +414,17 @@ export function SettingsDialogBody({
+ 		authority.disclosureSave = (authority.disclosureSave ?? Promise.resolve()).then(save);
+ 	}
+ 
++	const managedSearchPicker = managed && record ? <div className="space-y-2">
++		<label className="flex items-center justify-between gap-4 text-sm">
++			{t("Search engine")}
++			<select data-testid="managed-search-engine" value={searxngAvailable && record.agent?.search?.engine === "searxng" ? "searxng" : "auto"}
++				onChange={event => void write("agent", { search: event.target.value }, undefined, "managed-preferences")}>
++				<option value="auto">{t("Automatic")}</option>
++				<option value="searxng" disabled={!searxngAvailable}>SearXNG</option>
++			</select>
++		</label>
++		<p className="text-xs text-muted-foreground">{searxngAvailable ? t("SearXNG is available without an API key") : t("SearXNG is not connected")}</p>
++	</div> : null;
+ 	const frame = (
+ 		<div
+ 			tabIndex={-1}
+@@ -544,7 +555,10 @@ export function SettingsDialogBody({
+ 							{active === "keys" && (
+ 								<SettingsSection title={t("Providers")} testid="section-keys">
+ 									<fieldset disabled={managed}><KeysSection managed={managed} initialRow={initialRow ?? undefined} /></fieldset>
+-									{managed && <DictationLanguageSetting />}
++									{managed && <>
++										<DictationLanguageSetting />
++										<SettingsSection title={t("Search")} testid="managed-provider-search">{managedSearchPicker}</SettingsSection>
++									</>}
+ 								</SettingsSection>
+ 							)}
+ 							{active === "agent" && (
+@@ -561,15 +575,7 @@ export function SettingsDialogBody({
+ 												<option value="free">{t("Free recall")}</option>
+ 											</select>
+ 										</label>
+-										<label className="flex items-center justify-between gap-4 text-sm">
+-											{t("Search engine")}
+-											<select data-testid="managed-search-engine" value={searxngAvailable && record.agent?.search?.engine === "searxng" ? "searxng" : "auto"}
+-												onChange={event => void write("agent", { search: event.target.value }, undefined, "managed-preferences")}>
+-												<option value="auto">{t("Automatic")}</option>
+-												<option value="searxng" disabled={!searxngAvailable}>SearXNG</option>
+-											</select>
+-										</label>
+-										<p className="text-xs text-muted-foreground">{searxngAvailable ? t("SearXNG is available without an API key") : t("SearXNG is not connected")}</p>
++										{managedSearchPicker}
+ 									</div>}
+ 									<fieldset disabled={managed}><AgentSection managed={managed}
+ 										agent={record.agent}
+diff --git a/components/stats-bar.tsx b/components/stats-bar.tsx
+index 12f9fff..5c14371 100644
+--- a/components/stats-bar.tsx
++++ b/components/stats-bar.tsx
+@@ -1,5 +1,6 @@
+ "use client";
+ 
++import { useUiText } from "@/components/ui-locale";
+ import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+ import { CLAUDE_CODE_PROVIDER, sessionCacheHitRate, subscriptionLabels, subscriptionLabel, type cliContextWindowOf, type SessionPricing, type TurnUsage } from "@/src/core";
+ import { formatTokens, formatUsd, planCostLabel, prettyModel } from "@/components/usage-format";
+@@ -70,6 +71,7 @@ export function StatsBar({
+ 	 *  data (which renders nothing pre-chat on that surface). */
+ 	leadingSlot?: ReactNode;
+ }) {
++	const t = useUiText();
+ 	const [open, setOpen] = useState(false);
+ 	const [selectedModel, setSelectedModel] = useState<string | undefined>();
+ 	const modelChanged = useCallback((model: string | undefined) => {
+@@ -141,32 +143,32 @@ export function StatsBar({
+ 						className="absolute bottom-full left-1/2 mb-1.5 w-72 -translate-x-1/2 rounded-xl border bg-card p-3 text-xs shadow-xl"
+ 					>
+ 						<div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+-							Session stats
++							{t("Session stats")}
+ 						</div>
+ 						<div className="flex flex-col gap-1 text-muted-foreground">
+ 							<div className="flex justify-between gap-2">
+-								<span>Context (last call)</span>
++								<span>{t("Context (last call)")}</span>
+ 								<span className="tabular-nums text-card-foreground">
+ 									{contextLabel}
+ 								</span>
+ 							</div>
+ 							{selectedModel?.startsWith(`${CLAUDE_CODE_PROVIDER}:`) && (
+-								<p>Window reported by Claude Code; may be lower for auto-compaction.</p>
++								<p>{t("Window reported by Claude Code; may be lower for auto-compaction.")}</p>
+ 							)}
+ 							<div className="flex justify-between gap-2">
+-								<span>{subscription ? "Usage" : "Total cost"}</span>
++								<span>{subscription ? t("Usage") : t("Total cost")}</span>
+ 								<span className="tabular-nums text-card-foreground">{costLabel}</span>
+ 							</div>
+ 							{cacheHitRate !== null && (
+ 								<div data-testid="stats-cache-hit-rate" className="flex justify-between gap-2">
+-									<span>Cache hit rate</span>
++									<span>{t("Cache hit rate")}</span>
+ 									<span className="tabular-nums text-card-foreground">{(cacheHitRate * 100).toFixed(1)}%</span>
+ 								</div>
+ 							)}
+-							{providers.includes("ChatGPT") && <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer" className="underline underline-offset-2">Manage ChatGPT usage</a>}
++							{providers.includes("ChatGPT") && <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer" className="underline underline-offset-2">{t("Manage ChatGPT usage")}</a>}
+ 							{unpriced > 0 && (
+ 								<div className="flex justify-between gap-2">
+-									<span>Unpriced turns</span>
++									<span>{t("Unpriced turns")}</span>
+ 									<span className="tabular-nums text-card-foreground">{unpriced}</span>
+ 								</div>
+ 							)}
+@@ -174,7 +176,7 @@ export function StatsBar({
+ 						{turns.length > 0 && (
+ 							<>
+ 								<div className="mb-1 mt-2.5 border-t pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+-									Turns
++									{t("Turns")}
+ 								</div>
+ 								<ul className="flex max-h-56 flex-col gap-1 overflow-y-auto">
+ 									{turns.map((turn, i) => {
+@@ -185,7 +187,7 @@ export function StatsBar({
+ 													#{i + 1} · {prettyModel(turn.model, true)}
+ 												</span>
+ 												<span className="flex shrink-0 items-center gap-2 tabular-nums text-card-foreground">
+-													<span className="text-muted-foreground">{turn.steps.length} steps</span>
++													<span className="text-muted-foreground">{t("{count} steps").replace("{count}", String(turn.steps.length))}</span>
+ 													<span>{turn.model.startsWith(`${CLAUDE_CODE_PROVIDER}:`) ? "CLI" : subscriptionLabel(turn.model) ?? (c === null ? "—" : formatUsd(c))}</span>
+ 												</span>
+ 											</li>
+diff --git a/components/ui-locale.tsx b/components/ui-locale.tsx
+index 746f2ff..627b45b 100644
+--- a/components/ui-locale.tsx
++++ b/components/ui-locale.tsx
+@@ -309,7 +309,17 @@ const russian = {
+ 	"low": "низкий",
+ 	"medium": "средний",
+ 	"high": "высокий",
+-	"xhigh": "максимум"
++	"xhigh": "максимум",
++	"Session stats": "Статистика сессии",
++	"Context (last call)": "Контекст (последний запрос)",
++	"Usage": "Использование",
++	"Total cost": "Общая стоимость",
++	"Cache hit rate": "Попадания в кэш",
++	"Unpriced turns": "Ходы без данных о стоимости",
++	"Turns": "Ходы",
++	"{count} steps": "Шагов: {count}",
++	"Window reported by Claude Code; may be lower for auto-compaction.": "Лимит, сообщённый Claude Code. При автоматическом сжатии он может быть ниже.",
++	"Manage ChatGPT usage": "Управление использованием ChatGPT"
+ } as const;
+ 
+ type UiLocale = "en" | "ru";

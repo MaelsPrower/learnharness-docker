@@ -1,0 +1,319 @@
+diff --git a/components/attach-files-button.tsx b/components/attach-files-button.tsx
+index 2f2788f..19d3076 100644
+--- a/components/attach-files-button.tsx
++++ b/components/attach-files-button.tsx
+@@ -5,7 +5,8 @@ import { createPortal } from "react-dom";
+ import { PaperclipIcon } from "lucide-react";
+ import { directoryReferencePath, quoteFilePath } from "@/src/core";
+ import { Hint } from "@/components/ui/hint";
+-import { INSERT_FILE_PATHS_EVENT } from "@/components/path-input";
++import { INSERT_FILE_PATHS_EVENT, INSERT_DRAFT_TEXT_EVENT } from "@/components/path-input";
++import { useUiText } from "@/components/ui-locale";
+ import { BROWSER_NOTICE } from "@/components/file-path-drop-zone";
+ import { InteractionLayerOwner, useInteractionLayer, useInteractionLayers, useOptionalInteractionLayers } from "./interaction-layers";
+ import { INTERACTION_LAYER_Z_BASE } from "./host-dialog";
+@@ -82,6 +83,7 @@ function AttachmentPopup({ anchorRef, rootRef, open, close, children }: {
+  * aria-disabled, not disabled, so the tooltip still shows.
+  */
+ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HTMLDivElement | null> }) {
++	const t = useUiText();
+ 	const controller = useOptionalInteractionLayers();
+ 	const pickerRef = useRef<HTMLInputElement>(null);
+ 	const desktop = useDesktopPaths();
+@@ -149,30 +151,51 @@ export function AttachFilesButton({ editorRef }: { editorRef: React.RefObject<HT
+ 				multiple
+ 				hidden
+ 				data-testid="attach-files-input"
+-				onChange={(e) => {
++				accept={desktop ? undefined : ".txt,.md,.csv,.log,.json"}
++				onChange={async (e) => {
++					const files = Array.from(e.currentTarget.files ?? []);
++					e.currentTarget.value = "";
++					if (!files.length) return;
++					const editor = editorRef.current;
+ 					const resolve = window.lh?.getPathForFile;
+-					const { paths } = resolve ? pathsForFiles(Array.from(e.currentTarget.files ?? []), resolve) : { paths: [] };
+-					if (paths.length > 0) editorRef.current?.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: paths }));
+-					e.currentTarget.value = ""; // allow re-picking the same file
++					if (resolve) {
++						const { paths } = pathsForFiles(files, resolve);
++						if (paths.length > 0) editor?.dispatchEvent(new CustomEvent(INSERT_FILE_PATHS_EVENT, { detail: paths }));
++						return;
++					}
++					if (files.some(file => !/\.(txt|md|csv|log|json)$/i.test(file.name)) || files.reduce((total, file) => total + file.size, 0) > 64 * 1024) {
++						setNotice(t("Select UTF-8 text files, up to 64 KB in total."));
++						return;
++					}
++					try {
++						const decoder = new TextDecoder("utf-8", { fatal: true });
++						const parts = await Promise.all(files.map(async file => {
++							const text = decoder.decode(await file.arrayBuffer());
++							if (text.includes("\0")) throw new Error("Binary file");
++							return `\n\n[${file.name}]\n${text}\n`;
++						}));
++						if (editor?.isConnected && editor === editorRef.current) {
++							editor.dispatchEvent(new CustomEvent(INSERT_DRAFT_TEXT_EVENT, { detail: parts.join("") }));
++						}
++					} catch { setNotice(t("Could not read the file as UTF-8 text.")); }
+ 				}}
+ 			/>
+-			<Hint label={desktop ? "Attach files or a folder" : BROWSER_NOTICE}>
++			<Hint label={desktop ? t("Attach files or a folder") : t("Insert text from files")}>
+ 				<button
+ 					ref={buttonRef}
+ 					type="button"
+-					aria-label="Attach files"
+-					aria-disabled={!desktop}
+-					aria-haspopup="menu"
++					aria-label={desktop ? t("Attach files") : t("Insert text from files")}
++					aria-haspopup={desktop ? "menu" : "dialog"}
+ 					aria-expanded={open}
+ 					data-testid="attach-files"
+-					onClick={() => { if (desktop) { setNotice(""); setOpen(!open); } }}
++					onClick={() => { setNotice(""); if (desktop) setOpen(!open); else pickerRef.current?.click(); }}
+ 					className="flex size-10 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground"
+ 				>
+ 					<PaperclipIcon className="size-4" />
+ 				</button>
+ 			</Hint>
+ 			{(open || notice) && <AttachmentPopup anchorRef={buttonRef} rootRef={popupRef} open={open} close={() => setOpen(false)}><div ref={popupRef} role={open ? "menu" : "status"}
+-				aria-label={open ? "Attach files or a folder" : undefined}
++				aria-label={open ? t("Attach files or a folder") : undefined}
+ 				data-testid="attachment-popup"
+ 				style={{ position: "fixed", zIndex: 60, ...(placement ?? { left: 0, top: 0, visibility: "hidden" }), overflowY: "auto" }}
+ 				className={open ? "w-max rounded-lg border bg-card p-1 shadow-lg" : "w-64 rounded-lg border bg-card p-2 text-xs text-muted-foreground shadow-lg"}
+diff --git a/components/path-input.tsx b/components/path-input.tsx
+index 7105052..9f0d83d 100644
+--- a/components/path-input.tsx
++++ b/components/path-input.tsx
+@@ -13,6 +13,7 @@ import {
+ 	type ChipHost, type PathEditSnapshot, type TextSelection,
+ } from "./path-input-dom";
+ 
++export const INSERT_DRAFT_TEXT_EVENT = "lh:insert-draft-text";
+ export const INSERT_FILE_PATHS_EVENT = "lh:insert-file-paths";
+ /** detail: { link, onInserted?(range) } — insert a citation link at the saved caret. */
+ export const INSERT_CITATION_EVENT = "lh:insert-citation";
+@@ -300,6 +301,13 @@ export const PathInput = React.forwardRef<HTMLDivElement, PathInputProps>(functi
+ 		};
+ 		paint(saved, false);
+ 		if (initial.current.autoFocus) { root.focus(); restorePathSelection(root, saved); }
++		const insertDraftText = (event: Event) => {
++			const text = (event as CustomEvent<unknown>).detail;
++			if (typeof text !== "string") return;
++			if (composing.current) pendingPaste.push(text);
++			else replace(text);
++		};
++		root.addEventListener(INSERT_DRAFT_TEXT_EVENT, insertDraftText);
+ 		root.addEventListener(INSERT_FILE_PATHS_EVENT, insertEvent);
+ 		root.addEventListener(INSERT_CITATION_EVENT, insertCitationEvent);
+ 		root.addEventListener(UPDATE_CITATION_EVENT, updateCitationEvent);
+@@ -316,6 +324,7 @@ export const PathInput = React.forwardRef<HTMLDivElement, PathInputProps>(functi
+ 			mounted = false;
+ 			composing.current = false;
+ 			controllerRef.current = null;
++			root.removeEventListener(INSERT_DRAFT_TEXT_EVENT, insertDraftText);
+ 			root.removeEventListener(INSERT_FILE_PATHS_EVENT, insertEvent);
+ 			root.removeEventListener(INSERT_CITATION_EVENT, insertCitationEvent);
+ 			root.removeEventListener(UPDATE_CITATION_EVENT, updateCitationEvent);
+diff --git a/components/settings/appearance-section.tsx b/components/settings/appearance-section.tsx
+index 360604a..ba164ec 100644
+--- a/components/settings/appearance-section.tsx
++++ b/components/settings/appearance-section.tsx
+@@ -155,7 +155,7 @@ export function composeFontFamily(
+ }
+ 
+ /** The Colors grid's labels and the one hint that explains a key. */
+-const COLOR_LABELS: Record<ThemeColorKey, { label: string; note?: string }> = {
++const COLOR_LABELS = {
+ 	background: { label: "Background" },
+ 	accent: { label: "Accent", note: "Focus rings, toggles, selection" },
+ 	surface: { label: "Surface", note: "Cards, inputs, sidebar" },
+@@ -168,7 +168,7 @@ const COLOR_LABELS: Record<ThemeColorKey, { label: string; note?: string }> = {
+ 	error: { label: "Error" },
+ 	success: { label: "Success" },
+ 	warning: { label: "Warning" },
+-};
++} as const satisfies Record<ThemeColorKey, { label: string; note?: string }>;
+ 
+ /** The legacy test ids of the three pre-theme rows (kept stable). */
+ const LEGACY_TESTIDS: Partial<Record<ThemeColorKey, string>> = {
+@@ -225,8 +225,11 @@ function ColorOverrideRow({
+ 	effective: string;
+ 	onCommit: (next: string) => boolean | Promise<boolean>;
+ }) {
+-	const { label, note } = COLOR_LABELS[colorKey];
+-	const empty = `Empty = ${themeColor}`;
++	const t = useUiText();
++	const color = COLOR_LABELS[colorKey];
++	const label = t(color.label);
++	const note = "note" in color ? t(color.note) : undefined;
++	const empty = `${t("Empty =")} ${themeColor}`;
+ 	return (
+ 		<SettingsRow label={label} hint={note ? `${note} · ${empty}` : empty} testid={`row-color-${colorKey}`}>
+ 			<span className="flex items-center gap-2">
+@@ -359,9 +362,9 @@ export function AppearanceSection({
+ 			<div data-testid="group-colors" className="mt-5 flex flex-col gap-2">
+ 				<div className="flex items-end justify-between gap-4">
+ 					<p className="text-xs uppercase tracking-widest text-muted-foreground">
+-						Colors{" "}
++						{t("Colors")}{" "}
+ 						<span className="normal-case tracking-normal text-muted-foreground/70">
+-							· overrides on top of the theme, kept when you switch
++							{t("· overrides on top of the theme, kept when you switch")}
+ 						</span>
+ 					</p>
+ 					<button
+@@ -370,7 +373,7 @@ export function AppearanceSection({
+ 						onClick={() => onSectionChange(clearColorOverrides(appearance))}
+ 						className="h-6 shrink-0 rounded-sm px-2 font-ui text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+ 					>
+-						Reset all
++						{t("Reset all")}
+ 					</button>
+ 				</div>
+ 				<div className="grid grid-cols-2 gap-x-10 gap-y-2">
+@@ -389,7 +392,7 @@ export function AppearanceSection({
+ 			<p className="mt-5 mb-2 text-xs uppercase tracking-widest text-muted-foreground">{t("Typography")}</p>
+ 			<SettingsRow
+ 				label={t("Reading font")}
+-				hint={`Empty = ${DEFAULT_READING_FONT}`}
++				hint={`${t("Empty =")} ${DEFAULT_READING_FONT}`}
+ 				testid="row-font"
+ 			>
+ 				<span ref={fontMenuOpen ? menuAnchorRef : undefined} className="relative flex items-center gap-2">
+diff --git a/components/settings/keyboard-section.tsx b/components/settings/keyboard-section.tsx
+index 34954e9..7a589ce 100644
+--- a/components/settings/keyboard-section.tsx
++++ b/components/settings/keyboard-section.tsx
+@@ -36,11 +36,34 @@ import {
+ import { SettingsRow } from "./controls.tsx";
+ import { coreShortcutBindings, pluginShortcutScopeLabel, useKeymapRevision, usePluginShortcutRows } from "../plugin-shortcuts";
+ 
+-const SCOPES: { scope: KeyScope; label: string }[] = [
++const ACTION_LABELS = {
++	"toggle-dictation": "Toggle dictation",
++	"open-settings": "Open settings",
++	"open-model-picker": "Model selector",
++	"cycle-thinking": "Cycle thinking level",
++	"toggle-sidebar": "Toggle sessions sidebar",
++	"sessions-search": "Search sessions",
++	"jump-graph": "Graph view",
++	"new-session": "New session",
++	"rename-session": "Rename session",
++	"toggle-user-thinking": "Toggle all your thinking",
++	"toggle-why": "Toggle all Why",
++	"toggle-agent-thinking": "Toggle all agent thinking",
++	"toggle-question-thread": "Question · ask for a nudge (side thread)",
++	"find": "Find",
++	"cheat-sheet": "Shortcut cheat sheet",
++	"question-focus": "Question · focus thinking ↔ rows",
++	"question-next-row": "Question · next row",
++	"question-prev-row": "Question · previous row",
++	"question-pick-row": "Question · pick row",
++	"question-submit": "Question · submit",
++} as const satisfies Record<KeyAction, string>;
++
++const SCOPES = [
+ 	{ scope: "global", label: "Global" },
+ 	{ scope: "chat", label: "Chat" },
+ 	{ scope: "graph", label: "Graph" },
+-];
++] as const satisfies readonly { scope: KeyScope; label: string }[];
+ 
+ /** The overrides map after ONE change (pure — exported for tests):
+  *  binding null = reset the action to its default (key removed). */
+@@ -126,20 +149,20 @@ export function KeyboardSection() {
+ 				if (!actions.length) return null;
+ 				return (
+ 					<div key={scope} ref={scope === "global" ? rootRef : undefined} data-testid={`kbd-scope-${scope}`}>
+-						<p className="mb-1 text-xs uppercase tracking-widest text-muted-foreground/70">{label}</p>
++						<p className="mb-1 text-xs uppercase tracking-widest text-muted-foreground/70">{t(label)}</p>
+ 						<div className="flex flex-col gap-2">
+ 							{actions.map((def) => {
+ 								const effective = overrides[def.id] ?? def.binding;
+ 								return (
+ 									<SettingsRow
+ 										key={def.id}
+-										label={def.label}
+-										hint={def.displayOnly ? "Fixed — part of this screen" : undefined}
++										label={t(ACTION_LABELS[def.id])}
++										hint={def.displayOnly ? t("Fixed — part of this screen") : undefined}
+ 										testid={`kbd-row-${def.id}`}
+ 									>
+ 										<span className="flex items-center gap-2">
+ 											<kbd className="rounded-sm border border-border bg-muted px-1.5 py-0.5 font-ui text-xs">
+-												{rebinding === def.id ? "Press keys…" : effective ? formatBinding(effective) : "Unbound"}
++												{rebinding === def.id ? t("Press keys…") : effective ? formatBinding(effective) : t("Unbound")}
+ 											</kbd>
+ 											{def.displayOnly ? null : rebinding === def.id ? (
+ 												<button
+@@ -184,7 +207,7 @@ export function KeyboardSection() {
+ 				<div className="flex flex-col gap-2">{pluginRows.filter(row => row.pluginId === pluginId).map(row => <SettingsRow key={row.id} label={row.name}
+ 					hint={`${pluginShortcutScopeLabel(row)}${row.reason ? ` · Inactive: ${row.reason}` : ""}`} testid={`kbd-row-${row.id}`}>
+ 					<span className="flex items-center gap-2">
+-						<kbd className="rounded-sm border border-border bg-muted px-1.5 py-0.5 font-ui text-xs">{rebinding === row.id ? "Press keys…" : row.binding ? formatBinding(row.binding) : "Unbound"}</kbd>
++						<kbd className="rounded-sm border border-border bg-muted px-1.5 py-0.5 font-ui text-xs">{rebinding === row.id ? t("Press keys…") : row.binding ? formatBinding(row.binding) : t("Unbound")}</kbd>
+ 						{rebinding === row.id ? <button type="button" onClick={() => { setRebinding(null); setRebindError(null); }} className="text-xs text-muted-foreground">{t("Cancel")}</button> : <>
+ 							<button type="button" data-testid={`kbd-rebind-${row.id}`} onClick={() => beginRebind(row.id)} className="text-xs text-muted-foreground hover:underline">{t("Rebind")}</button>
+ 							{row.binding && <button type="button" data-testid={`kbd-clear-${row.id}`} onClick={() => { saveOverrides(nextOverrides(loadOverrides(), row.id, "")); setNonce(n => n + 1); }} className="text-xs text-muted-foreground hover:underline">{t("Clear")}</button>}
+diff --git a/components/ui-locale.tsx b/components/ui-locale.tsx
+index d495b39..b6ac7a1 100644
+--- a/components/ui-locale.tsx
++++ b/components/ui-locale.tsx
+@@ -190,7 +190,54 @@ const russian = {
+ 	"Vision": "Для изображений",
+ 	"The main model for your sessions": "Основная модель для учебных сессий",
+ 	"The assistants that research, build demos, and grade your work": "Модель для фоновых задач и проверки ответов",
+-	"The assistants that draw and read PDFs": "Модель для анализа изображений и PDF"
++	"The assistants that draw and read PDFs": "Модель для анализа изображений и PDF",
++	"Background": "Фон",
++	"Accent": "Акцент",
++	"Focus rings, toggles, selection": "Контур фокуса, переключатели и выделение",
++	"Surface": "Поверхности",
++	"Cards, inputs, sidebar": "Карточки, поля и боковая панель",
++	"Bold": "Жирный текст",
++	"Border": "Границы",
++	"Italic": "Курсив",
++	"Text": "Текст",
++	"Inline code": "Код в строке",
++	"Muted text": "Приглушённый текст",
++	"Error": "Ошибка",
++	"Success": "Успех",
++	"Warning": "Предупреждение",
++	"Empty =": "Пустое поле =",
++	"Colors": "Цвета",
++	"· overrides on top of the theme, kept when you switch": "· переопределения сохраняются при смене темы",
++	"Reset all": "Сбросить всё",
++	"Toggle dictation": "Включить или выключить диктовку",
++	"Open settings": "Открыть настройки",
++	"Model selector": "Выбрать модель",
++	"Cycle thinking level": "Сменить уровень рассуждений",
++	"Toggle sessions sidebar": "Показать или скрыть панель сессий",
++	"Graph view": "Открыть граф знаний",
++	"New session": "Новая сессия",
++	"Rename session": "Переименовать сессию",
++	"Toggle all your thinking": "Показать или скрыть свои рассуждения",
++	"Toggle all Why": "Показать или скрыть все объяснения",
++	"Toggle all agent thinking": "Показать или скрыть рассуждения агента",
++	"Question · ask for a nudge (side thread)": "Попросить подсказку в боковом диалоге",
++	"Find": "Найти",
++	"Shortcut cheat sheet": "Список сочетаний клавиш",
++	"Question · focus thinking ↔ rows": "Перенести фокус между рассуждениями и ответами",
++	"Question · next row": "Перейти к следующему ответу",
++	"Question · previous row": "Перейти к предыдущему ответу",
++	"Question · pick row": "Выбрать ответ",
++	"Question · submit": "Отправить ответ",
++	"Global": "Общие",
++	"Chat": "Сессия",
++	"Fixed — part of this screen": "Фиксированное действие этого экрана",
++	"Press keys…": "Нажмите клавиши…",
++	"Unbound": "Не назначено",
++	"Attach files": "Прикрепить файлы",
++	"Attach files or a folder": "Прикрепить файлы или папку",
++	"Insert text from files": "Вставить текст из файлов",
++	"Select UTF-8 text files, up to 64 KB in total.": "Выберите текстовые файлы UTF‑8, суммарно до 64 КБ.",
++	"Could not read the file as UTF-8 text.": "Не удалось прочитать файл как текст UTF‑8."
+ } as const;
+ 
+ type UiLocale = "en" | "ru";

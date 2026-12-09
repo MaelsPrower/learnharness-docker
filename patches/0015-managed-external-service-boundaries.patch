@@ -1,0 +1,85 @@
+diff --git a/src/server/managed-policy.ts b/src/server/managed-policy.ts
+index a29aab1..186de36 100644
+--- a/src/server/managed-policy.ts
++++ b/src/server/managed-policy.ts
+@@ -12,8 +12,8 @@ export function managedRequestRefusal(request: Request, env: Record<string, stri
+ 	if (pathname.includes("\\") || pathname.includes("\0")) return "Некорректный путь запроса";
+ 	const write = !["GET", "HEAD", "OPTIONS"].includes(request.method.toUpperCase());
+ 	if (/^\/api\/(?:subscriptions|claude-code|stt|plugin-catalog)(?:\/|$)/.test(pathname)) return "Этот внешний сервис отключён администратором";
+-	if (write && (/^\/api\/(?:keys|custom-provider)(?:\/|$)/.test(pathname) ||
+-		/^\/api\/settings\/(?:models|agent|compaction|dictation)(?:\/|$)/.test(pathname))) return "Эти настройки управляются администратором через окружение сервера";
++	if (write && (/^\/api\/(?:keys|custom-provider|models)(?:\/|$)/.test(pathname) ||
++		/^\/api\/settings\/(?:models|agent|compaction|dictation|claudeCode)(?:\/|$)/.test(pathname))) return "Эти настройки управляются администратором через окружение сервера";
+ 	// Packages can be installed only by the administrator on the filesystem.
+ 	if (write && /^\/api\/plugins(?:\/[^/]+)?\/?$/.test(pathname)) return "Управление плагинами доступно только администратору";
+ }
+diff --git a/src/server/search.ts b/src/server/search.ts
+index d660233..196b611 100644
+--- a/src/server/search.ts
++++ b/src/server/search.ts
+@@ -23,6 +23,7 @@ import { SEARCH_ENGINES, type SearchEngineId, type SearchHit, type SearchProvide
+ import { keyValue } from "./keys.ts";
+ import { effectiveSettings } from "./stores.ts";
+ import { searxngConfig, searxngProvider } from "./searxng.ts";
++import { managedMode } from "../core/server-edition.ts";
+ 
+ /** The wire-callable shape the adapters close over (tests inject a stub). */
+ type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
+@@ -326,6 +327,7 @@ export function searchProvider(): SearchProvider | null {
+ }
+ 
+ function searchPreference(): SearchEngineId | undefined {
++	if (managedMode(process.env)) return "searxng";
+ 	if (process.env.LH_SEARCH_ENGINE === "searxng") return "searxng";
+ 	return effectiveSettings().agent.search?.engine;
+ }
+diff --git a/tests/searxng.test.ts b/tests/searxng.test.ts
+index 2a85899..70a83fc 100644
+--- a/tests/searxng.test.ts
++++ b/tests/searxng.test.ts
+@@ -2,7 +2,7 @@ import { test } from "node:test";
+ import assert from "node:assert/strict";
+ import http from "node:http";
+ import { searxngConfig, searxngProvider, normalizeSearxngResults } from "../src/server/searxng.ts";
+-import { resolveSearchEngineFor } from "../src/server/search.ts";
++import { resolveSearchEngineFor, searchStatus, searchProvider } from "../src/server/search.ts";
+ 
+ test("SearXNG validates administrative config without requiring a key", () => {
+ 	assert.equal(searxngConfig({}), null);
+@@ -35,6 +35,23 @@ test("keyless search selection preserves keyed precedence and never falls back f
+ 	assert.equal(resolveSearchEngineFor("brave", {}, true).available, false);
+ });
+ 
++test("managed search cannot revive a saved or ambient paid search provider when SearXNG is absent", () => {
++	const names = ["LH_MANAGED_CONFIG", "LH_SEARCH_ENGINE", "SEARXNG_BASE_URL", "TAVILY_API_KEY"];
++	const previous = names.map(name => process.env[name]);
++	try {
++		process.env.LH_MANAGED_CONFIG = "true";
++		delete process.env.LH_SEARCH_ENGINE;
++		delete process.env.SEARXNG_BASE_URL;
++		process.env.TAVILY_API_KEY = "synthetic-existing-paid-search-key";
++		assert.equal(searchStatus().available, false);
++		assert.equal(searchProvider(), null);
++	} finally {
++		for (const [index, name] of names.entries()) {
++			const value = previous[index]; if (value === undefined) delete process.env[name]; else process.env[name] = value;
++		}
++	}
++});
++
+ test("SearXNG real fake server: Unicode query, keyless request, errors, byte bound, redirects and cancellation", async t => {
+ 	let mode = "ok";
+ 	const server = http.createServer((request, response) => {
+diff --git a/tests/server-edition.test.ts b/tests/server-edition.test.ts
+index 1a80170..c8aa5bf 100644
+--- a/tests/server-edition.test.ts
++++ b/tests/server-edition.test.ts
+@@ -27,7 +27,7 @@ test("managed env is strict, secret-free, supports optional vision and conservat
+ });
+ 
+ test("managed policy rejects encoded protected paths and external connections but permits lesson reads/writes", () => {
+-	for (const url of ["/api/keys/OPENAI_API_KEY", "/api/custom-provider", "/api/settings/agent", "/api/settings/%61gent", "/api/plugins/example"]) {
++	for (const url of ["/api/keys/OPENAI_API_KEY", "/api/custom-provider", "/api/models", "/api/settings/claudeCode", "/api/settings/agent", "/api/settings/%61gent", "/api/plugins/example"]) {
+ 		assert.ok(managedRequestRefusal(new Request(`http://localhost${url}`, { method: "POST" }), valid));
+ 	}
+ 	for (const url of ["/api/subscriptions", "/api/claude-code", "/api/stt/token", "/api/plugin-catalog"]) {

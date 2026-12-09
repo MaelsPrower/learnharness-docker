@@ -1,0 +1,54 @@
+diff --git a/components/settings/searxng-status.tsx b/components/settings/searxng-status.tsx
+index c5064f9..9d50e40 100644
+--- a/components/settings/searxng-status.tsx
++++ b/components/settings/searxng-status.tsx
+@@ -13,5 +13,6 @@ export function SearxngStatus() {
+ 	}, []);
+ 	return <div className="text-xs text-muted-foreground" data-testid="searxng-provider">
+ 		SearXNG — {available === null ? "…" : available ? t("Configured by the administrator") : t("Not configured")}. {t("No API key is required.")}
++		{available === false && <div>{t("Set SEARXNG_BASE_URL in Compose to enable search.")}</div>}
+ 	</div>;
+ }
+diff --git a/components/ui-locale.tsx b/components/ui-locale.tsx
+index b6ac7a1..12fab18 100644
+--- a/components/ui-locale.tsx
++++ b/components/ui-locale.tsx
+@@ -237,7 +237,8 @@ const russian = {
+ 	"Attach files or a folder": "Прикрепить файлы или папку",
+ 	"Insert text from files": "Вставить текст из файлов",
+ 	"Select UTF-8 text files, up to 64 KB in total.": "Выберите текстовые файлы UTF‑8, суммарно до 64 КБ.",
+-	"Could not read the file as UTF-8 text.": "Не удалось прочитать файл как текст UTF‑8."
++	"Could not read the file as UTF-8 text.": "Не удалось прочитать файл как текст UTF‑8.",
++	"Set SEARXNG_BASE_URL in Compose to enable search.": "Чтобы включить поиск, укажите SEARXNG_BASE_URL в Compose."
+ } as const;
+ 
+ type UiLocale = "en" | "ru";
+diff --git a/src/server/searxng.ts b/src/server/searxng.ts
+index c4302e9..b79d8c4 100644
+--- a/src/server/searxng.ts
++++ b/src/server/searxng.ts
+@@ -18,7 +18,7 @@ function integer(value: string | undefined, fallback: number, min: number, max:
+ }
+ 
+ export function searxngConfig(env: Record<string, string | undefined> = process.env): SearxngConfig | null {
+-	if (env.SEARXNG_BASE_URL === undefined) return null;
++	if (!env.SEARXNG_BASE_URL?.trim()) return null;
+ 	const baseUrl = normalizeBaseUrl(env.SEARXNG_BASE_URL);
+ 	if (!baseUrl) throw new Error("Некорректный SEARXNG_BASE_URL");
+ 	const language = env.SEARXNG_LANGUAGE ?? "ru-RU";
+diff --git a/tests/searxng.test.ts b/tests/searxng.test.ts
+index 70a83fc..beaceb8 100644
+--- a/tests/searxng.test.ts
++++ b/tests/searxng.test.ts
+@@ -5,9 +5,10 @@ import { searxngConfig, searxngProvider, normalizeSearxngResults } from "../src/
+ import { resolveSearchEngineFor, searchStatus, searchProvider } from "../src/server/search.ts";
+ 
+ test("SearXNG validates administrative config without requiring a key", () => {
++	assert.equal(searxngConfig({ SEARXNG_BASE_URL: "" }), null);
+ 	assert.equal(searxngConfig({}), null);
+ 	assert.equal(searxngConfig({ SEARXNG_BASE_URL: "http://127.0.0.1:8080/" })?.baseUrl, "http://127.0.0.1:8080");
+-	for (const value of ["file:///tmp/x", "https://user:pass@example.org", "https://example.org?q=x", ""]) {
++	for (const value of ["file:///tmp/x", "https://user:pass@example.org", "https://example.org?q=x"]) {
+ 		assert.throws(() => searxngConfig({ SEARXNG_BASE_URL: value }));
+ 	}
+ 	for (const value of ["-1", "1.5", "NaN", "9007199254740992"]) assert.throws(() => searxngConfig({ SEARXNG_BASE_URL: "http://localhost", SEARXNG_TIMEOUT_MS: value }));

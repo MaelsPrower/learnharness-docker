@@ -1,0 +1,708 @@
+diff --git a/app/api/settings/route.ts b/app/api/settings/route.ts
+index 8bd673e..e69ff1a 100644
+--- a/app/api/settings/route.ts
++++ b/app/api/settings/route.ts
+@@ -14,11 +14,11 @@
+  * (core/settings-resolution.ts resolveSettings — browser-safe).
+  */
+ 
+-import { settingsStore, fileAccessConfigurationError } from "@/src/server";
++import { settingsStore, fileAccessConfigurationError, managedStatus } from "@/src/server";
+ 
+ export const dynamic = "force-dynamic";
+ 
+ export async function GET() {
+ 	const fileAccessError = fileAccessConfigurationError();
+-	return Response.json({ settings: settingsStore.readSettings(), ...(fileAccessError ? { fileAccessError } : {}) });
++	return Response.json({ settings: settingsStore.readSettings(), serverEdition: managedStatus(), ...(fileAccessError ? { fileAccessError } : {}) });
+ }
+diff --git a/components/settings/settings-dialog.tsx b/components/settings/settings-dialog.tsx
+index c4c616c..ab3e29c 100644
+--- a/components/settings/settings-dialog.tsx
++++ b/components/settings/settings-dialog.tsx
+@@ -205,6 +205,8 @@ export function SettingsDialogBody({
+ 		undefined,
+ 	);
+ 	const [error, setError] = useState<string | null>(null);
++	const [managed, setManaged] = useState(false);
++	const [managedError, setManagedError] = useState<string | null>(null);
+ 	const [fileAccessError, setFileAccessError] = useState<string | null>(null);
+ 	// MenuShell open-count — drives the content column's scroll lock.
+ 	const [openMenus, setOpenMenus] = useState(0);
+@@ -298,9 +300,10 @@ export function SettingsDialogBody({
+ 			.then((r) =>
+ 				r.ok ? r.json() : Promise.reject(new Error(`status ${r.status}`)),
+ 			)
+-			.then((body: { settings: UserSettings | null; fileAccessError?: string }) =>
+-				applyLoaded(body.settings ?? { version: CURRENT_SETTINGS_VERSION }, body.fileAccessError ?? null),
+-			)
++			.then((body: { settings: UserSettings | null; fileAccessError?: string; serverEdition?: { managed: boolean; error?: string } }) => {
++				if (alive) { setManaged(body.serverEdition?.managed ?? false); setManagedError(body.serverEdition?.error ?? null); }
++				applyLoaded(body.settings ?? { version: CURRENT_SETTINGS_VERSION }, body.fileAccessError ?? null);
++			})
+ 			.catch(() => applyLoaded(null));
+ 		return () => { alive = false; };
+ 	}, [writeOrder]);
+@@ -477,6 +480,9 @@ export function SettingsDialogBody({
+ 					className="min-w-0 flex-1 overflow-y-auto"
+ 					data-testid="settings-content"
+ 				>
++					{managed && <p className="m-4 text-xs text-muted-foreground" role={managedError ? "alert" : "status"}>
++						{managedError ?? "Серверный режим: модели, провайдеры, инструменты и лимиты управляются администратором. Измените конфигурацию контейнера для их настройки."}
++					</p>}
+ 					{error && !activePluginId && selected !== "plugins" && selected !== "core-plugins" && (
+ 						<p
+ 							role="alert"
+@@ -514,7 +520,7 @@ export function SettingsDialogBody({
+ 							)}
+ 							{active === "keys" && (
+ 								<SettingsSection title="Providers" testid="section-keys">
+-									<KeysSection initialRow={initialRow ?? undefined} />
++									<fieldset disabled={managed}><KeysSection initialRow={initialRow ?? undefined} /></fieldset>
+ 								</SettingsSection>
+ 							)}
+ 							{active === "agent" && (
+@@ -522,7 +528,7 @@ export function SettingsDialogBody({
+ 									title="Agent"
+ 									testid="section-agent"
+ 								>
+-									<AgentSection
++									<fieldset disabled={managed}><AgentSection
+ 										agent={record.agent}
+ 										fileAccessError={fileAccessError}
+ 										models={record.models}
+@@ -538,7 +544,7 @@ export function SettingsDialogBody({
+ 										onCompactionChange={(next: CompactionSettings) =>
+ 											write("compaction", next)
+ 										}
+-									/>
++									/></fieldset>
+ 								</SettingsSection>
+ 							)}
+ 							{active === "appearance" && (
+diff --git a/instrumentation.ts b/instrumentation.ts
+index c6dc6e8..5269983 100644
+--- a/instrumentation.ts
++++ b/instrumentation.ts
+@@ -2,8 +2,10 @@
+  * must not prevent access to existing learning data or teaching/practice. */
+ export async function register() {
+ 	if (process.env.NEXT_RUNTIME === "nodejs") {
++		const { initializeManagedConfiguration } = await import("./src/server/managed-config.ts");
++		await initializeManagedConfiguration();
+ 		const { initializeModelCatalog } = await import("./src/server/remote-model-catalog.ts");
+-		initializeModelCatalog();
++		if (process.env.LH_MANAGED_CONFIG === undefined || process.env.LH_MANAGED_CONFIG === "false") initializeModelCatalog();
+ 		const { initializePlugins } = await import("./src/server/plugins.ts");
+ 		try { await initializePlugins(); }
+ 		catch (error) { console.error("[plugins] Initialization failed; plugin management will report the error:", error); }
+diff --git a/src/agent/models.ts b/src/agent/models.ts
+index a9f419d..a30802e 100644
+--- a/src/agent/models.ts
++++ b/src/agent/models.ts
+@@ -16,6 +16,8 @@ import { lazyApi, lazyStream } from "@earendil-works/pi-ai/api/lazy";
+ import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+ import { type ModelRole } from "../../config.ts";
+ import { DEFAULT_THINKING_ORDER } from "../core/settings.ts";
++import { managedMode, parseManagedConfig, serverEditionState } from "../core/server-edition.ts";
++import { CUSTOM_PROVIDER } from "../core/auth-keys.ts";
+ import packageMetadata from "../../package.json" with { type: "json" };
+ import { capturePreparedBackgroundPayload } from "./background-capture.ts";
+ import { chatGPTModel } from "./chatgpt-bridge.ts";
+@@ -111,6 +113,7 @@ export function piModels() {
+ 	if (!collection) {
+ 		collection = createModels({ identity: APP_IDENTITY });
+ 		for (const provider of builtinProviders()) {
++			if (managedMode(process.env)) continue;
+ 			// Keep the native Bedrock implementation reachable by standalone tracing.
+ 			// Pi's default Node-only loader hides this import from bundlers. Only
+ 			// replace its lazy forwarding; preserve the native factory's auth/catalog.
+@@ -118,7 +121,7 @@ export function piModels() {
+ 				? { ...provider, ...lazyApi(() => import("@earendil-works/pi-ai/api/bedrock-converse-stream")) }
+ 				: provider));
+ 		}
+-		collection.setProvider(createClaudeCodeProvider(streamClaudeCode));
++		if (!managedMode(process.env)) collection.setProvider(createClaudeCodeProvider(streamClaudeCode));
+ 	}
+ 	providerSource?.sync(collection);
+ 	return collection;
+@@ -216,6 +219,13 @@ function withGoogleSignatureGuard(
+  *  keys seam reflects file-saved keys into env), so the engine never
+  *  hardcodes OpenRouter's. */
+ export function piEngineForSpec(spec: ResolvedModelSpec, background: boolean | (() => boolean) = true, lifecycle?: ChatGPTDispatchLifecycle, cacheRetention?: () => CacheRetention | undefined): PiEngine {
++	const assertManaged = () => {
++		if (!managedMode(process.env)) return;
++		const config = parseManagedConfig(process.env)!;
++		if (serverEditionState().status !== "ready") throw new Error(serverEditionState().error ?? "Административная конфигурация ещё не готова");
++		if (spec.provider !== CUSTOM_PROVIDER.id || ![config.strong, config.cheap, config.vision].includes(spec.id)) throw new Error("Модель запрещена административной политикой");
++	};
++	assertManaged();
+ 	const models: Models = piModels();
+ 	const nativeId = nativeSubscriptionId(spec.provider);
+ 	const registeredModel = spec.provider === "chatgpt" ? chatGPTModel(spec.id) : nativeId ? nativeSubscriptionModel(spec.provider, spec.id) : models.getModel(spec.provider, spec.id);
+@@ -243,6 +253,7 @@ export function piEngineForSpec(spec: ResolvedModelSpec, background: boolean | (
+ 		// = off on pi-ai's scale). Built-ins keep the factory clamp; custom
+ 		// requests re-resolve thinking against their current metadata below.
+ 		streamFn: (requestModel, context, options) => {
++			try { assertManaged(); } catch (error) { return lazyStream(requestModel, async () => { throw error; }); }
+ 			// Read the slot preference for every operation, not just engine creation.
+ 			// Unset adds NOTHING: native defaults/env and explicit caller options survive.
+ 			const retention = cacheRetention?.();
+diff --git a/src/core/server-edition.ts b/src/core/server-edition.ts
+new file mode 100644
+index 0000000..14fa616
+--- /dev/null
++++ b/src/core/server-edition.ts
+@@ -0,0 +1,60 @@
++import { normalizeBaseUrl } from "./settings.ts";
++
++export interface ManagedConfig {
++	baseUrl: string;
++	authMode: "apiKey" | "keyless";
++	strong: string;
++	cheap: string;
++	vision?: string;
++	context: number;
++	maxTokens: number;
++	workerConcurrency: number;
++	compactionThreshold: number;
++	reasoning: "off" | "reported";
++	allowEndpointChange: boolean;
++}
++
++export function managedMode(env: Record<string, string | undefined>): boolean {
++	return env.LH_MANAGED_CONFIG !== undefined && env.LH_MANAGED_CONFIG !== "false";
++}
++
++function whole(env: Record<string, string | undefined>, name: string, fallback: number): number {
++	const value = env[name];
++	if (value === undefined) return fallback;
++	if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1) throw new Error(`Некорректный параметр ${name}`);
++	return Number(value);
++}
++
++export function parseManagedConfig(env: Record<string, string | undefined>): ManagedConfig | null {
++	if (!managedMode(env)) return null;
++	if (env.LH_MANAGED_CONFIG !== "true") throw new Error("LH_MANAGED_CONFIG должен быть true или false");
++	const baseUrl = normalizeBaseUrl(env.LH_CUSTOM_BASE_URL ?? "");
++	if (!baseUrl) throw new Error("Некорректный LH_CUSTOM_BASE_URL");
++	if (env.LH_CUSTOM_AUTH_MODE !== "api-key" && env.LH_CUSTOM_AUTH_MODE !== "keyless") throw new Error("LH_CUSTOM_AUTH_MODE должен быть api-key или keyless");
++	const model = (name: string, required: boolean) => {
++		const value = env[name]?.trim();
++		if ((!value && required) || (value && (value.length > 256 || /[\s\x00-\x1f]/.test(value)))) throw new Error(`Некорректный параметр ${name}`);
++		return value;
++	};
++	const context = whole(env, "LH_MODEL_CONTEXT", 8192);
++	const maxTokens = whole(env, "LH_MODEL_MAX_OUTPUT", Math.min(4096, Math.floor(context / 2)));
++	const compactionThreshold = whole(env, "LH_COMPACTION_THRESHOLD", Math.min(32768, Math.floor(context / 2)));
++	if (maxTokens >= context || compactionThreshold > context - maxTokens) throw new Error("Бюджет контекста недостаточен для вывода и компактизации");
++	const reasoning = env.LH_MODEL_REASONING ?? "off";
++	if (reasoning !== "off" && reasoning !== "reported") throw new Error("LH_MODEL_REASONING должен быть off или reported");
++	if (env.LH_ALLOW_ENDPOINT_CHANGE !== undefined && !["true", "false"].includes(env.LH_ALLOW_ENDPOINT_CHANGE)) throw new Error("Некорректный LH_ALLOW_ENDPOINT_CHANGE");
++	if (env.LH_SEARCH_ENGINE !== undefined && env.LH_SEARCH_ENGINE !== "searxng") throw new Error("В Managed Mode поддерживается LH_SEARCH_ENGINE=searxng");
++	return {
++		baseUrl, authMode: env.LH_CUSTOM_AUTH_MODE === "api-key" ? "apiKey" : "keyless",
++		strong: model("LH_MODEL_STRONG", true)!, cheap: model("LH_MODEL_CHEAP", true)!, vision: model("LH_MODEL_VISION", false),
++		context, maxTokens, compactionThreshold, reasoning,
++		workerConcurrency: whole(env, "LH_WORKER_CONCURRENCY", 1),
++		allowEndpointChange: env.LH_ALLOW_ENDPOINT_CHANGE === "true",
++	};
++}
++
++const STATE_KEY = Symbol.for("learnharness.server-edition.status.v1");
++type State = { status: "pending" | "ready" | "error"; error?: string };
++const shared = globalThis as typeof globalThis & { [STATE_KEY]?: State };
++export function serverEditionState(): State { return shared[STATE_KEY] ??= { status: "pending" }; }
++export function setServerEditionState(state: State): void { shared[STATE_KEY] = state; }
+diff --git a/src/server/custom-provider-commit.ts b/src/server/custom-provider-commit.ts
+new file mode 100644
+index 0000000..bbb8811
+--- /dev/null
++++ b/src/server/custom-provider-commit.ts
+@@ -0,0 +1,31 @@
++import { randomBytes } from "node:crypto";
++import { readSettings, writeSettings } from "../store/settings.ts";
++import { readCustomAuth } from "../store/auth.ts";
++import { persistCustomAuth } from "./custom-provider-auth.ts";
++import { syncCustomProvider } from "./custom-provider.ts";
++import type { CustomAuthBinding } from "../core/custom-provider-auth.ts";
++import type { CustomProviderSettings } from "../core/settings.ts";
++
++export function createCustomBinding(baseUrl: string, authMode: "apiKey" | "keyless", fileKeyBaseUrl?: string): CustomAuthBinding {
++	return { version: 1, id: randomBytes(16).toString("hex"), baseUrl, authMode, ...(fileKeyBaseUrl ? { fileKeyBaseUrl } : {}) };
++}
++
++/** Shared auth-first/config-second publication; interrupted pairs fail closed. */
++export function commitCustomProvider(cp: CustomProviderSettings | undefined, binding?: CustomAuthBinding, fileKey?: string,
++	write: (cp: CustomProviderSettings | undefined) => void = value => {
++		const { customProvider: _old, ...rest } = readSettings() ?? { version: 1 };
++		writeSettings(value ? { ...rest, customProvider: value } : rest);
++	}): void {
++	const oldAuth = binding ? readCustomAuth() : undefined;
++	let published = false;
++	try {
++		if (binding) { persistCustomAuth(binding, fileKey); published = true; }
++		write(cp);
++	} catch {
++		if (published && oldAuth) {
++			try { persistCustomAuth(oldAuth.binding, oldAuth.fileKey()); } catch { /* nonce mismatch remains unusable */ }
++		}
++		throw new Error("Не удалось сохранить конфигурацию провайдера");
++	}
++	syncCustomProvider();
++}
+diff --git a/src/server/custom-provider-http.ts b/src/server/custom-provider-http.ts
+index ad240cb..fc46474 100644
+--- a/src/server/custom-provider-http.ts
++++ b/src/server/custom-provider-http.ts
+@@ -1,14 +1,14 @@
+ /** PR #62's connect/manual-model/offline-pin workflow, with host request,
+  * credential-binding and optimistic-write boundaries. No secret reaches GET. */
+ import { createHmac, randomBytes } from "node:crypto";
+-import { normalizeBaseUrl, parseModelIds, sanitizeCustomModelOverrides, type CustomProviderSettings } from "../core/settings.ts";
+-import { readSettings, writeSettings } from "../store/settings.ts";
+-import { readCustomAuth } from "../store/auth.ts";
+-import { customAuthState, customKeyAuthorized, persistCustomAuth } from "./custom-provider-auth.ts";
+-import type { CustomAuthBinding } from "../core/custom-provider-auth.ts";
++import { normalizeBaseUrl, parseModelIds, sanitizeCustomModelOverrides } from "../core/settings.ts";
++import { managedMode } from "../core/server-edition.ts";
++import { readSettings } from "../store/settings.ts";
++import { customAuthState, customKeyAuthorized } from "./custom-provider-auth.ts";
++import { commitCustomProvider as commit, createCustomBinding } from "./custom-provider-commit.ts";
+ import { desktopAPIAuthorized } from "./desktop-access.ts";
+ import { subscriptionRequestOrigin } from "./web-subscription-http.ts";
+-import { discoverModels, mergeManualModels, syncCustomProvider } from "./custom-provider.ts";
++import { discoverModels, mergeManualModels } from "./custom-provider.ts";
+ import { parseCustomModelOverridesBody } from "./settings-body.ts";
+ import { CustomBodyLimitError, readBoundedJson } from "./custom-provider-body.ts";
+ 
+@@ -61,27 +61,8 @@ function authorized(request: Request): boolean {
+ 	} catch { return false; }
+ }
+ 
+-/** Auth pair FIRST, matching config nonce SECOND. Any interrupted/failed
+- * cross-file publication is durably unusable, including with a real env key.
+- * Best-effort rollback restores the entire old pair, never just its secret. */
+-function commit(cp: CustomProviderSettings | undefined, binding?: CustomAuthBinding, fileKey?: string): void {
+-	const latest = readSettings() ?? { version: 1 };
+-	const oldAuth = binding ? readCustomAuth() : undefined;
+-	let published = false;
+-	try {
+-		if (binding) { persistCustomAuth(binding, fileKey); published = true; }
+-		const { customProvider: _old, ...rest } = latest;
+-		writeSettings(cp ? { ...rest, customProvider: cp } : rest);
+-	} catch {
+-		if (published && oldAuth) {
+-			try { persistCustomAuth(oldAuth.binding, oldAuth.fileKey()); } catch { /* durable nonce mismatch fails closed after restart */ }
+-		}
+-		throw new Error("Unable to save custom configuration. Reload configuration and retry.");
+-	}
+-	syncCustomProvider();
+-}
+-
+ export async function customProviderMutation(request: Request): Promise<Response> {
++	if (managedMode(process.env)) return failure("Провайдер управляется администратором", 403);
+ 	if (!authorized(request)) return failure("Custom configuration requires a trusted same-origin request.", 403);
+ 	if (request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") return failure("JSON content-type is required.", 415);
+ 	try {
+@@ -137,11 +118,10 @@ export async function customProviderMutation(request: Request): Promise<Response
+ 		const models = mergeManualModels(discovered, manualModels);
+ 		if (models.length > 10_000) return failure("Model list exceeds 10000 entries");
+ 		const overrides = sanitizeCustomModelOverrides(!changedTarget ? before.cp?.overrides : undefined, models.map((m) => m.id));
+-		const id = randomBytes(16).toString("hex");
+ 		const fileKey = authMode === "keyless" ? undefined : supplied && !envOwned ? supplied : now.auth.fileKey;
+ 		const fileKeyBaseUrl = authMode === "apiKey" ? envOwned ? now.auth.binding?.fileKeyBaseUrl : base : undefined;
+-		const binding: CustomAuthBinding = { version: 1, id, baseUrl: base, authMode, ...(fileKey && fileKeyBaseUrl ? { fileKeyBaseUrl } : {}) };
+-		commit({ baseUrl: base, authMode, credentialBindingId: id, models, overrides, ...(manualModels.length ? { manualModels } : {}) }, binding, fileKey);
++		const binding = createCustomBinding(base, authMode, fileKey && fileKeyBaseUrl ? fileKeyBaseUrl : undefined);
++		commit({ baseUrl: base, authMode, credentialBindingId: binding.id, models, overrides, ...(manualModels.length ? { manualModels } : {}) }, binding, fileKey);
+ 		return response({ ok: true, models });
+ 	} catch (error) {
+ 		return failure(error instanceof CustomBodyLimitError ? "Configuration body exceeds 64 KiB." : error instanceof SyntaxError ? "Invalid JSON body." : "Unable to save custom configuration. Reload configuration and retry.", error instanceof CustomBodyLimitError ? 413 : error instanceof SyntaxError ? 400 : 500);
+diff --git a/src/server/desktop-access.ts b/src/server/desktop-access.ts
+index 50778ef..7cf8910 100644
+--- a/src/server/desktop-access.ts
++++ b/src/server/desktop-access.ts
+@@ -1,5 +1,6 @@
+ import { timingSafeEqual } from "node:crypto";
+ import { isIP } from "node:net";
++import { managedRequestRefusal } from "./managed-policy.ts";
+ 
+ /** Browser-only mode: `next dev` / `next start` without the desktop shell's
+  * per-launch secret. */
+@@ -57,8 +58,11 @@ export function browserHostAllowed(host: string | null, env: Record<string, stri
+ /** Shared by Proxy and the streamed document route that deliberately bypasses
+  * Proxy's truncated body clone. Check before any route-specific work. */
+ export function apiRequestRefusal(request: Request, env: Record<string, string | undefined> = process.env): string | undefined {
+-	if (browserOnlyMode(env)) return browserAPIRefusal(request, env);
+-	if (!desktopAPIAuthorized(request.headers, env)) return "Desktop API access requires the trusted LearnHarness window.";
++	if (browserOnlyMode(env)) {
++		const refusal = browserAPIRefusal(request, env);
++		if (refusal) return refusal;
++	} else if (!desktopAPIAuthorized(request.headers, env)) return "Desktop API access requires the trusted LearnHarness window.";
++	return managedRequestRefusal(request, env);
+ }
+ 
+ const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+diff --git a/src/server/file-access.ts b/src/server/file-access.ts
+index 75e0eec..5b3cf46 100644
+--- a/src/server/file-access.ts
++++ b/src/server/file-access.ts
+@@ -5,6 +5,8 @@ import os from "node:os";
+ import path from "node:path";
+ import type { FileAccessPolicy } from "../agent/tools/file-access.ts";
+ import { readFileAccessSettings } from "../store/settings.ts";
++import { PATHS } from "../../config.ts";
++import { managedMode } from "../core/server-edition.ts";
+ 
+ export function expandFolder(folder: string, home: string = os.homedir()): string {
+ 	if (folder === "~") return home;
+@@ -14,6 +16,13 @@ export function expandFolder(folder: string, home: string = os.homedir()): strin
+ }
+ 
+ export function fileAccessPolicy(): FileAccessPolicy {
++	if (managedMode(process.env)) {
++		try {
++			const roots: unknown = process.env.LH_ALLOWED_FILE_ROOTS === undefined ? [path.join(PATHS.data, "materials")] : JSON.parse(process.env.LH_ALLOWED_FILE_ROOTS);
++			if (!Array.isArray(roots) || roots.some(root => typeof root !== "string" || !path.isAbsolute(root) || root.includes("\0") || path.parse(root).root === path.resolve(root))) throw new Error("invalid roots");
++			return { restricted: true, folders: roots.map(root => path.resolve(root as string)) };
++		} catch { return { restricted: true, folders: [], error: "Некорректный LH_ALLOWED_FILE_ROOTS; файловый доступ заблокирован" }; }
++	}
+ 	const result = readFileAccessSettings();
+ 	if (!result.ok) return { restricted: true, folders: [], error: result.error };
+ 	return { restricted: result.settings.restricted, folders: result.settings.folders.map((folder) => expandFolder(folder)) };
+diff --git a/src/server/index.ts b/src/server/index.ts
+index ea7ea95..704b3cd 100644
+--- a/src/server/index.ts
++++ b/src/server/index.ts
+@@ -17,6 +17,7 @@ export * from "./commit-positions.ts";
+ export * from "./jobs.ts";
+ export { prepareSubmissionImages, prepareSubmissionImageChannels } from "./submission-images.ts";
+ export * from "./stores.ts";
++export { managedStatus } from "./managed-config.ts";
+ export { refreshWorkerRequestAdmission } from "../agent/worker-request-admission.ts";
+ export { readRenderSettings, writeRenderSettings } from "../store/render-settings.ts";
+ // The settings record + prompt overrides (settings-storage wave, 2026-09-19).
+diff --git a/src/server/managed-config.ts b/src/server/managed-config.ts
+new file mode 100644
+index 0000000..0be94ef
+--- /dev/null
++++ b/src/server/managed-config.ts
+@@ -0,0 +1,112 @@
++import fs from "node:fs";
++import path from "node:path";
++import { SETTINGS_FILE } from "../../config.ts";
++import { parseManagedConfig, managedMode, serverEditionState, setServerEditionState } from "../core/server-edition.ts";
++import { CUSTOM_PROVIDER } from "../core/auth-keys.ts";
++import { customBindingMatches } from "../core/custom-provider-auth.ts";
++import { sanitizeUserSettings, type CustomProviderSettings } from "../core/settings.ts";
++import { discoverModels, mergeManualModels, syncCustomProvider } from "./custom-provider.ts";
++import { customAuthState } from "./custom-provider-auth.ts";
++import { commitCustomProvider, createCustomBinding } from "./custom-provider-commit.ts";
++import { writeFileAtomicSync } from "../store/atomic-write.ts";
++import { searxngConfig } from "./searxng.ts";
++import "./keys.ts"; // establish the original env-key provenance before inspecting auth
++import { fileAccessPolicy } from "./file-access.ts";
++
++const object = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
++export function readManagedRecord(file = SETTINGS_FILE): Record<string, unknown> {
++	for (let candidate = path.resolve(file);;) {
++		const entry = fs.lstatSync(candidate, { throwIfNoEntry: false });
++		if (entry?.isSymbolicLink()) throw new Error("Небезопасный путь настроек; запись запрещена");
++		const parent = path.dirname(candidate);
++		if (parent === candidate) break;
++		candidate = parent;
++	}
++	let raw: string;
++	try {
++		const stat = fs.lstatSync(file);
++		if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 8 * 1024 * 1024) throw new Error("Unsafe settings file");
++		raw = fs.readFileSync(file, "utf8");
++	} catch (error) {
++		if ((error as NodeJS.ErrnoException).code === "ENOENT") {
++			// A dangling settings symlink is an entry, not a missing profile.
++			if (fs.lstatSync(file, { throwIfNoEntry: false })) throw new Error("Небезопасный файл настроек");
++			return { version: 1 };
++		}
++		throw new Error("Не удалось прочитать файл настроек; запись запрещена");
++	}
++	let record: unknown;
++	try { record = JSON.parse(raw); } catch { throw new Error("Повреждён файл настроек; запись запрещена"); }
++	if (!object(record) || (record.version !== undefined && record.version !== 1)) throw new Error("Неподдерживаемый формат настроек");
++	for (const section of ["agent", "models", "compaction", "customProvider"]) {
++		if (record[section] !== undefined && !object(record[section])) throw new Error("Повреждена структура настроек; запись запрещена");
++	}
++	return record;
++}
++
++export async function initializeManagedConfiguration(): Promise<void> {
++	if (!managedMode(process.env)) return;
++	setServerEditionState({ status: "pending" });
++	try {
++		const config = parseManagedConfig(process.env)!;
++		const files = fileAccessPolicy();
++		if (files.error) throw new Error(files.error);
++		if (process.env.LH_SEARCH_ENGINE === "searxng" && !searxngConfig()) throw new Error("Не задан SEARXNG_BASE_URL");
++		const before = readManagedRecord();
++		const old = sanitizeUserSettings(before)?.customProvider;
++		const auth = customAuthState(config.authMode === "apiKey");
++		if (!auth.readable) throw new Error("Файл авторизации недоступен; запись запрещена");
++		if (config.authMode === "apiKey" && (auth.source !== "env" || !auth.key)) throw new Error("Managed Mode требует CUSTOM_OPENAI_API_KEY из окружения");
++		if (old?.baseUrl && (old.baseUrl !== config.baseUrl || old.authMode !== config.authMode) && !config.allowEndpointChange) {
++			throw new Error("Смена endpoint или режима авторизации требует LH_ALLOW_ENDPOINT_CHANGE=true");
++		}
++		const ids = [...new Set([config.strong, config.cheap, ...(config.vision ? [config.vision] : [])])];
++		const found = await discoverModels(config.baseUrl, config.authMode === "apiKey" ? auth.key : undefined);
++		if (!found.ok && (found.fatal || found.status === 401 || found.status === 403)) throw new Error("Каталог моделей отклонил запрос; проверьте адрес и ключ");
++		const models = mergeManualModels(found.ok ? found.models : old?.baseUrl === config.baseUrl ? old.models ?? [] : [], ids);
++		if (config.vision && !models.find(model => model.id === config.vision)?.image) throw new Error("Vision-модель не объявляет поддержку изображений");
++		const now = readManagedRecord();
++		const currentAuth = customAuthState(config.authMode === "apiKey");
++		if (JSON.stringify(before.customProvider) !== JSON.stringify(now.customProvider) || JSON.stringify(auth) !== JSON.stringify(currentAuth)) throw new Error("Конфигурация изменилась во время проверки; перезапустите инициализацию");
++		const bindingValid = old?.baseUrl === config.baseUrl && old.authMode === config.authMode && customBindingMatches(old, auth.binding);
++		const binding = bindingValid ? auth.binding! : createCustomBinding(config.baseUrl, config.authMode, auth.binding?.fileKeyBaseUrl);
++		const overrides = { ...(old?.baseUrl === config.baseUrl ? old.overrides : {}) };
++		for (const id of ids) overrides[id] = { ...overrides[id], context: config.context, maxTokens: config.maxTokens };
++		const cp: CustomProviderSettings = { ...(old?.baseUrl === config.baseUrl ? old : {}), baseUrl: config.baseUrl, authMode: config.authMode,
++			credentialBindingId: binding.id, models, manualModels: ids, overrides };
++		const slot = (id: string) => ({ model: { provider: CUSTOM_PROVIDER.id, id }, ...(config.reasoning === "off" ? { thinkingLevel: "off" as const } : {}) });
++		const rawModels = now.models as Record<string, unknown> | undefined;
++		const nextModels = { ...rawModels, strong: { ...(object(rawModels?.strong) ? rawModels.strong : {}), ...slot(config.strong) },
++			cheap: { ...(object(rawModels?.cheap) ? rawModels.cheap : {}), ...slot(config.cheap) } } as Record<string, unknown>;
++		if (config.vision) nextModels.vision = { ...(object(rawModels?.vision) ? rawModels.vision : {}), ...slot(config.vision) };
++		else delete nextModels.vision;
++		const agent = now.agent as Record<string, unknown> | undefined;
++		const roles = { ...(object(agent?.models) ? agent.models : {}) };
++		for (const role of ["researcher", "demoBuilder", "extractor", "auditor", "visualMaker", "pdfReader", "sideQuestion"]) delete roles[role];
++		const oldRaw = object(now.customProvider) ? now.customProvider : {};
++		const rawOverrides = old?.baseUrl === config.baseUrl && object(oldRaw.overrides) ? oldRaw.overrides : {};
++		const mergedOverrides = { ...rawOverrides };
++		for (const [id, pin] of Object.entries(overrides)) mergedOverrides[id] = { ...(object(rawOverrides[id]) ? rawOverrides[id] : {}), ...pin };
++		const next = { ...now, version: 1, customProvider: { ...oldRaw, ...cp, overrides: mergedOverrides }, models: nextModels,
++			agent: { ...agent, models: roles, fileAccess: { restricted: true, folders: files.folders }, workerRequestConcurrency: config.workerConcurrency },
++			compaction: { ...(now.compaction as object ?? {}), thresholdTokens: config.compactionThreshold } };
++		if (!sanitizeUserSettings(next)?.models?.strong?.model) throw new Error("Не удалось проверить настройки моделей");
++		if (JSON.stringify(now) !== JSON.stringify(next) || !bindingValid) {
++			commitCustomProvider(cp, binding, config.authMode === "keyless" ? undefined : auth.fileKey, () => {
++				fs.mkdirSync(path.dirname(SETTINGS_FILE), { recursive: true });
++				writeFileAtomicSync(SETTINGS_FILE, JSON.stringify(next, null, "\t"), { mode: 0o600 });
++			});
++		}
++		syncCustomProvider();
++		setServerEditionState({ status: "ready" });
++	} catch (error) {
++		// Only messages authored here/parser are safe; never log raw provider errors.
++		const message = error instanceof Error && /^[А-ЯЁLH]/u.test(error.message) ? error.message : "Не удалось применить административную конфигурацию";
++		setServerEditionState({ status: "error", error: message });
++		console.error("[managed]", message);
++	}
++}
++
++export function managedStatus() {
++	return managedMode(process.env) ? { managed: true, ...serverEditionState() } : { managed: false, status: "manual" };
++}
+diff --git a/src/server/managed-policy.ts b/src/server/managed-policy.ts
+new file mode 100644
+index 0000000..c785459
+--- /dev/null
++++ b/src/server/managed-policy.ts
+@@ -0,0 +1,15 @@
++import { managedMode } from "../core/server-edition.ts";
++
++/** Additional policy, never a replacement for Host/Origin/authentication checks. */
++export function managedRequestRefusal(request: Request, env: Record<string, string | undefined> = process.env): string | undefined {
++	if (!managedMode(env)) return;
++	let pathname: string;
++	try { pathname = decodeURIComponent(new URL(request.url).pathname); } catch { return "Некорректный путь запроса"; }
++	if (pathname.includes("\\") || pathname.includes("\0")) return "Некорректный путь запроса";
++	const write = !["GET", "HEAD", "OPTIONS"].includes(request.method.toUpperCase());
++	if (/^\/api\/(?:subscriptions|claude-code|stt|plugin-catalog)(?:\/|$)/.test(pathname)) return "Этот внешний сервис отключён администратором";
++	if (write && (/^\/api\/(?:keys|custom-provider)(?:\/|$)/.test(pathname) ||
++		/^\/api\/settings\/(?:models|agent|compaction|dictation)(?:\/|$)/.test(pathname))) return "Эти настройки управляются администратором через окружение сервера";
++	// Packages can be installed only by the administrator on the filesystem.
++	if (write && /^\/api\/plugins(?:\/[^/]+)?\/?$/.test(pathname)) return "Управление плагинами доступно только администратору";
++}
+diff --git a/src/server/plugin-host.ts b/src/server/plugin-host.ts
+index d70fa12..2995c5c 100644
+--- a/src/server/plugin-host.ts
++++ b/src/server/plugin-host.ts
+@@ -484,6 +484,10 @@ export function createPluginHost(deps: PluginHostDependencies) {
+ 			const root = path.join(/* turbopackIgnore: true */ origin === "core" ? core!.directory : directory, id);
+ 			let candidate: Package;
+ 			try {
++				if (process.env.LH_MANAGED_CONFIG !== undefined && process.env.LH_MANAGED_CONFIG !== "false" &&
++					!(process.env.LH_PLUGIN_ALLOWLIST ?? "").split(",").map(value => value.trim()).includes(id)) {
++					throw new Error("Плагин не разрешён административной политикой");
++				}
+ 				if (failed(id)) throw new Error(`Plugin startup failed: ${installationErrors[id]}`);
+ 				if (origin === "core") pluginRoot(core!.directory);
+ 				candidate = snapshot(root, id, deps.appVersion, origin);
+diff --git a/src/server/stores.ts b/src/server/stores.ts
+index ca4a833..d787f9c 100644
+--- a/src/server/stores.ts
++++ b/src/server/stores.ts
+@@ -15,6 +15,7 @@ import { themeStore } from "../store/themes.ts";
+ import { resolveSettings, type EffectiveSettings } from "../core/settings-resolution.ts";
+ import { syncCustomProvider } from "./custom-provider.ts";
+ import { configureWorkerRequestAdmission } from "../agent/worker-request-admission.ts";
++import { managedMode, parseManagedConfig } from "../core/server-edition.ts";
+ /** The wired adapters. Satisfies core/graph.ts's GraphDeps structurally. */
+ export const stores = {
+ 	chatStore,
+@@ -36,7 +37,15 @@ export type Stores = typeof stores;
+  * no caching layer (stale toggles after a settings PUT would be worse).
+  */
+ export function effectiveSettings(): EffectiveSettings {
+-	return resolveSettings(settingsStore.readSettings());
++	const effective = resolveSettings(settingsStore.readSettings());
++	if (managedMode(process.env)) {
++		try {
++			const config = parseManagedConfig(process.env)!;
++			effective.agent.workerRequestConcurrency = config.workerConcurrency;
++			effective.compaction.thresholdTokens = config.compactionThreshold;
++		} catch { effective.agent.workerRequestConcurrency = 1; }
++	}
++	return effective;
+ }
+ 
+ // Runtime policy is supplied at the composition root, never imported by agents.
+diff --git a/tests/managed-config.test.ts b/tests/managed-config.test.ts
+new file mode 100644
+index 0000000..84295b0
+--- /dev/null
++++ b/tests/managed-config.test.ts
+@@ -0,0 +1,89 @@
++import { test } from "node:test";
++import assert from "node:assert/strict";
++import fs from "node:fs";
++import os from "node:os";
++import path from "node:path";
++import http from "node:http";
++
++test("managed bootstrap uses real credential binding, preserves records, rotates env keys, refuses endpoint reuse/corrupt storage", async t => {
++	const directory = fs.mkdtempSync(path.join(os.tmpdir(), "lh-managed-"));
++	const saved = { ...process.env };
++	process.env.LH_DATA_DIR = directory;
++	process.env.LH_AUTH_FILE = path.join(directory, "auth.json");
++	process.env.LH_MANAGED_CONFIG = "true";
++	process.env.LH_CUSTOM_AUTH_MODE = "api-key";
++	process.env.CUSTOM_OPENAI_API_KEY = "synthetic-key-one";
++	process.env.LH_MODEL_STRONG = "text-model";
++	process.env.LH_MODEL_CHEAP = "text-model";
++	process.env.LH_MODEL_CONTEXT = "262144";
++	delete process.env.LH_SEARCH_ENGINE;
++	delete process.env.LH_IGNORE_ENV_KEYS;
++	let requests = 0;
++	let status = 200;
++	let lastAuthorization: string | undefined;
++	const server = http.createServer((request, response) => {
++		requests++;
++		lastAuthorization = request.headers.authorization;
++		assert.equal(request.url, "/v1/models");
++		response.writeHead(status, { "content-type": "application/json" });
++		response.end(JSON.stringify(status === 200 ? { data: [{ id: "text-model", input_modalities: ["text"] }] } : { error: "private error synthetic-key-two" }));
++	});
++	await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
++	const address = server.address() as { port: number };
++	process.env.LH_CUSTOM_BASE_URL = `http://127.0.0.1:${address.port}/v1`;
++	t.after(() => {
++		server.closeAllConnections(); server.close();
++		for (const name of Object.keys(process.env)) if (!(name in saved)) delete process.env[name];
++		Object.assign(process.env, saved);
++		fs.rmSync(directory, { recursive: true, force: true });
++	});
++	const { initializeManagedConfiguration, managedStatus, readManagedRecord } = await import("../src/server/managed-config.ts");
++	const { customBindingMatches } = await import("../src/core/custom-provider-auth.ts");
++	const { readCustomAuth } = await import("../src/store/auth.ts");
++	const { piEngineForSpec } = await import("../src/agent/models.ts");
++	const { fileAccessPolicy } = await import("../src/server/file-access.ts");
++	const settingsFile = path.join(directory, "settings.json");
++	const lessonFile = path.join(directory, "synthetic-learning-record.json");
++	fs.writeFileSync(lessonFile, '{"lesson":"synthetic"}');
++	fs.writeFileSync(settingsFile, JSON.stringify({ version: 1, future: { keep: true }, appearance: { futureStyle: "keep" }, agent: { unknown: "keep" } }));
++	await initializeManagedConfiguration();
++	assert.equal(managedStatus().status, "ready");
++	assert.equal(lastAuthorization, "Bearer synthetic-key-one");
++	const first = fs.readFileSync(settingsFile, "utf8");
++	const record = JSON.parse(first);
++	assert.equal(record.models.strong.model.id, "text-model");
++	assert.equal(record.models.vision, undefined);
++	assert.equal(record.customProvider.models[0].image, undefined);
++	assert.deepEqual(record.future, { keep: true });
++	assert.equal(record.appearance.futureStyle, "keep");
++	assert.equal(record.agent.unknown, "keep");
++	assert.ok(customBindingMatches(record.customProvider, readCustomAuth().binding));
++	assert.ok(!fs.readFileSync(process.env.LH_AUTH_FILE!, "utf8").includes("synthetic-key-one"));
++	assert.equal(fileAccessPolicy().restricted, true);
++	assert.deepEqual(fileAccessPolicy().folders, [path.join(directory, "materials")]);
++	assert.throws(() => piEngineForSpec({ provider: "openai", id: "external" }), /политикой/);
++	await initializeManagedConfiguration();
++	assert.equal(fs.readFileSync(settingsFile, "utf8"), first, "repeat boot must not rewrite the profile");
++	process.env.CUSTOM_OPENAI_API_KEY = "synthetic-key-two";
++	await initializeManagedConfiguration();
++	assert.equal(lastAuthorization, "Bearer synthetic-key-two");
++	assert.equal(fs.readFileSync(settingsFile, "utf8"), first);
++	const prior = requests;
++	process.env.LH_CUSTOM_BASE_URL = "http://127.0.0.1:1/v1";
++	await initializeManagedConfiguration();
++	assert.equal(managedStatus().status, "error");
++	assert.equal(requests, prior);
++	assert.equal(fs.readFileSync(settingsFile, "utf8"), first);
++	process.env.LH_CUSTOM_BASE_URL = `http://127.0.0.1:${address.port}/v1`;
++	status = 401;
++	await initializeManagedConfiguration();
++	assert.equal(managedStatus().status, "error");
++	assert.ok(!JSON.stringify(managedStatus()).includes("synthetic-key"));
++	assert.equal(fs.readFileSync(settingsFile, "utf8"), first);
++	fs.writeFileSync(settingsFile, "corrupt-synthetic-record");
++	await initializeManagedConfiguration();
++	assert.equal(managedStatus().status, "error");
++	assert.equal(fs.readFileSync(settingsFile, "utf8"), "corrupt-synthetic-record");
++	assert.throws(() => readManagedRecord(settingsFile));
++	assert.equal(fs.readFileSync(lessonFile, "utf8"), '{"lesson":"synthetic"}');
++});
+diff --git a/tests/server-edition.test.ts b/tests/server-edition.test.ts
+new file mode 100644
+index 0000000..1a80170
+--- /dev/null
++++ b/tests/server-edition.test.ts
+@@ -0,0 +1,39 @@
++import { test } from "node:test";
++import assert from "node:assert/strict";
++import { managedMode, parseManagedConfig } from "../src/core/server-edition.ts";
++import { managedRequestRefusal } from "../src/server/managed-policy.ts";
++
++const valid = { LH_MANAGED_CONFIG: "true", LH_CUSTOM_BASE_URL: "https://example.org/v1/", LH_CUSTOM_AUTH_MODE: "api-key",
++	LH_MODEL_STRONG: "text-model", LH_MODEL_CHEAP: "text-model", LH_MODEL_CONTEXT: "262144" };
++
++test("managed env is strict, secret-free, supports optional vision and conservative budgets", () => {
++	assert.equal(parseManagedConfig({}), null);
++	assert.equal(parseManagedConfig({ LH_MANAGED_CONFIG: "false" }), null);
++	const config = parseManagedConfig(valid)!;
++	assert.equal(config.baseUrl, "https://example.org/v1");
++	assert.equal(config.vision, undefined);
++	assert.equal(config.workerConcurrency, 1);
++	assert.equal(config.compactionThreshold, 32768);
++	assert.equal(config.reasoning, "off");
++	assert.equal(managedMode({ LH_MANAGED_CONFIG: "invalid" }), true);
++	for (const override of [
++		{ LH_MANAGED_CONFIG: "1" }, { LH_CUSTOM_BASE_URL: "https://user:secret@example.org" },
++		{ LH_CUSTOM_AUTH_MODE: "bearer" }, { LH_MODEL_STRONG: "" }, { LH_MODEL_CONTEXT: "0" },
++		{ LH_WORKER_CONCURRENCY: "1.5" }, { LH_COMPACTION_THRESHOLD: "262144" },
++		{ LH_MODEL_MAX_OUTPUT: "262144" }, { LH_MODEL_REASONING: "guess" },
++		{ LH_ALLOW_ENDPOINT_CHANGE: "yes" }, { LH_SEARCH_ENGINE: "paid" },
++	]) assert.throws(() => parseManagedConfig({ ...valid, ...override }));
++	assert.ok(!JSON.stringify(parseManagedConfig({ ...valid, CUSTOM_OPENAI_API_KEY: "secret" })).includes("secret"));
++});
++
++test("managed policy rejects encoded protected paths and external connections but permits lesson reads/writes", () => {
++	for (const url of ["/api/keys/OPENAI_API_KEY", "/api/custom-provider", "/api/settings/agent", "/api/settings/%61gent", "/api/plugins/example"]) {
++		assert.ok(managedRequestRefusal(new Request(`http://localhost${url}`, { method: "POST" }), valid));
++	}
++	for (const url of ["/api/subscriptions", "/api/claude-code", "/api/stt/token", "/api/plugin-catalog"]) {
++		assert.ok(managedRequestRefusal(new Request(`http://localhost${url}`), valid));
++	}
++	assert.equal(managedRequestRefusal(new Request("http://localhost/api/chat", { method: "POST" }), valid), undefined);
++	assert.equal(managedRequestRefusal(new Request("http://localhost/api/settings"), valid), undefined);
++	assert.equal(managedRequestRefusal(new Request("http://localhost/api/custom-provider", { method: "POST" }), {}), undefined);
++});

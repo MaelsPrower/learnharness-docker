@@ -1,0 +1,63 @@
+diff --git a/tests/composer-attach.test.tsx b/tests/composer-attach.test.tsx
+index 6a3890b..80fb769 100644
+--- a/tests/composer-attach.test.tsx
++++ b/tests/composer-attach.test.tsx
+@@ -1,7 +1,7 @@
+ /**
+  * The composer's attach button (issue #285): the picker's twin of a file
+  * drop. Picked files become quoted path chips at the caret through the
+- * desktop bridge; the browser build explains instead. Same linkedom
++ * desktop bridge. In the browser, supported files insert UTF-8 draft text. Same linkedom
+  * shims as file-path-drop-zone.test.tsx (no native Selection there).
+  */
+ import React, { act } from "react";
+@@ -174,19 +174,19 @@ describe("composer attach button", () => {
+ 		assert.deepEqual(result, { paths: ["/notes/a.pdf"], skipped: 2 });
+ 	});
+ 
+-	it("server render is the browser case: a disabled-looking paperclip between the input and Send", () => {
++	it("server render exposes the browser text picker between the input and Send", () => {
+ 		const html = renderToStaticMarkup(<Composer busy={false} value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} canSend={false} />);
+-		assert.match(html, /aria-label="Attach files"[^>]*aria-disabled="true"|aria-disabled="true"[^>]*aria-label="Attach files"/);
++		assert.match(html, /aria-label="Insert text from files"/);
+ 		const editor = html.indexOf("data-file-path-input");
+ 		const attach = html.indexOf('data-testid="attach-files"');
+ 		const send = html.indexOf('aria-label="Send"');
+ 		assert.ok(editor >= 0 && editor < attach && attach < send, "the paperclip follows the input and precedes Send");
+-		assert.ok(html.includes('type="file"') && !html.includes("accept="), "any file type");
++		assert.match(html, /accept="\.txt,\.md,\.csv,\.log,\.json"/);
+ 	});
+ 
+ 	it("desktop: the button offers Files/Folder, and Files keeps multi-file any-type chips at the caret", async () => {
+ 		const f = await fixture();
+-		assert.equal(f.button.getAttribute("aria-disabled"), "false");
++		assert.equal(f.button.getAttribute("aria-disabled"), null);
+ 		f.caret(4);
+ 		await act(async () => { f.button.click(); });
+ 		assert.equal(f.pickerClicks, 0);
+@@ -287,12 +287,22 @@ describe("composer attach button", () => {
+ 		assert.equal(f.sends, 0);
+ 	});
+ 
+-	it("browser: the button stays inert and the picker never opens", async () => {
++	it("browser: opens the picker and inserts UTF-8 text at the caret", async () => {
+ 		const f = await fixture({ desktop: false });
+-		assert.equal(f.button.getAttribute("aria-disabled"), "true");
++		f.caret(4);
+ 		await act(async () => { f.button.click(); });
+-		assert.equal(f.pickerClicks, 0);
++		assert.equal(f.pickerClicks, 1);
++		await f.pick([new File(["Пример"], "note.md")]);
++		assert.equal(f.value, "read\n\n[note.md]\nПример\nthis");
++		assert.equal(f.sends, 0);
++	});
++
++	it("browser: rejects unsupported or oversized files without editing the draft", async () => {
++		const f = await fixture({ desktop: false });
+ 		await f.pick([f.file("a.pdf", "/a.pdf")]);
++		await f.pick([new File(["x".repeat(64 * 1024 + 1)], "large.txt")]);
+ 		assert.equal(f.value, "readthis");
++		assert.equal(f.byteReads, 0);
++		assert.equal(f.sends, 0);
+ 	});
+ });

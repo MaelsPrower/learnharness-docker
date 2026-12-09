@@ -1,0 +1,422 @@
+diff --git a/components/settings/agent-section.tsx b/components/settings/agent-section.tsx
+index 2a1e9ca..00bb51b 100644
+--- a/components/settings/agent-section.tsx
++++ b/components/settings/agent-section.tsx
+@@ -422,7 +422,10 @@ export function AgentSection({
+ 	const refreshSearch = () =>
+ 		fetch("/api/search")
+ 			.then((r) => r.json())
+-			.then((body: { available: boolean; engine: string | null; reason: string }) => setSearch(body))
++			.then((body: { available: boolean; engine: string | null; reason: string; providers?: { searxng: boolean } }) => {
++				setSearch(body);
++				setEngineKeys(previous => ({ ...previous, searxng: body.providers?.searxng ?? false }));
++			})
+ 			.catch(() => setSearch(null));
+ 
+ 	/** Re-read the prompt-segment view — the signal seam for the
+@@ -466,9 +469,10 @@ export function AgentSection({
+ 			.then((body: { keys: { id: string; present: boolean }[] }) => {
+ 				const present: Partial<Record<SearchEngineId, boolean>> = {};
+ 				for (const { id, envVar } of SEARCH_ENGINES) {
++					if (id === "searxng") continue;
+ 					present[id] = body.keys.some((k) => k.id === envVar && k.present);
+ 				}
+-				setEngineKeys(present);
++				setEngineKeys(previous => ({ ...previous, ...present }));
+ 			})
+ 			.catch(() => {});
+ 		return () => promptRead.current?.abort();
+@@ -585,7 +589,7 @@ export function AgentSection({
+ 		>
+ 			<span>{label}</span>
+ 			<span className="text-muted-foreground">
+-				{live === null ? (active && <span aria-hidden>✓</span>) : live ? <span aria-hidden>✓ key</span> : <span aria-hidden>· no key</span>}
++				{id === "searxng" ? (live ? "✓ keyless" : "· not configured") : live === null ? (active && <span aria-hidden>✓</span>) : live ? <span aria-hidden>✓ key</span> : <span aria-hidden>· no key</span>}
+ 			</span>
+ 		</button>
+ 	);
+diff --git a/components/settings/keys-section.tsx b/components/settings/keys-section.tsx
+index 66709bd..4a56b2d 100644
+--- a/components/settings/keys-section.tsx
++++ b/components/settings/keys-section.tsx
+@@ -36,6 +36,7 @@ import {
+ 	type CustomModelOverride,
+ } from "@/src/core";
+ import { SettingsGroup } from "./controls.tsx";
++import { SearxngStatus } from "./searxng-status.tsx";
+ import { SubscriptionConnections } from "./subscription-connections.tsx";
+ import { ClaudeCodeInstallationStatus } from "./claude-code-status.tsx";
+ import { ProviderMenuList } from "./model-menu.tsx";
+@@ -599,6 +600,7 @@ export function KeysSection({
+ 			</SettingsGroup>
+ 
+ 			{(["Dictation", "Search"] as const).map((label) => <SettingsGroup key={label} label={label} testid={label === "Dictation" ? "group-dictation" : "group-search"}>
++				{label === "Search" && <SearxngStatus />}
+ 				{toolRows.filter((status) => label === "Dictation" ? status.id === "DEEPGRAM_API_KEY" : status.id !== "DEEPGRAM_API_KEY").map((status) => (
+ 					<KeyTableRow
+ 						key={status.id}
+diff --git a/components/settings/searxng-status.tsx b/components/settings/searxng-status.tsx
+new file mode 100644
+index 0000000..74651d7
+--- /dev/null
++++ b/components/settings/searxng-status.tsx
+@@ -0,0 +1,15 @@
++"use client";
++import { useEffect, useState } from "react";
++
++export function SearxngStatus() {
++	const [available, setAvailable] = useState<boolean | null>(null);
++	useEffect(() => {
++		const abort = new AbortController();
++		void fetch("/api/search", { signal: abort.signal }).then(r => r.json())
++			.then((body: { providers?: { searxng: boolean } }) => setAvailable(body.providers?.searxng ?? false)).catch(() => {});
++		return () => abort.abort();
++	}, []);
++	return <div className="text-xs text-muted-foreground" data-testid="searxng-provider">
++		SearXNG — {available === null ? "…" : available ? "настроен администратором" : "не настроен"}. API-ключ не требуется.
++	</div>;
++}
+diff --git a/src/agent/tools/web.ts b/src/agent/tools/web.ts
+index 9a9234c..87cbe61 100644
+--- a/src/agent/tools/web.ts
++++ b/src/agent/tools/web.ts
+@@ -143,7 +143,7 @@ export function createWebTools(search: () => SearchProvider | null): Record<stri
+ 			description: "Search the web. One search per call — use one call per search angle. " +
+ 				"Returns an array of results with title, url, and snippet.",
+ 			parameters: webSearchInput,
+-			execute: serverExecute("web_search", webSearchInput, async ({ query, count }): Promise<WebSearchResult[] | string> => {
++				execute: serverExecute("web_search", webSearchInput, async ({ query, count }, { signal }): Promise<WebSearchResult[] | string> => {
+ 				const provider = search();
+ 				if (!provider) {
+ 					return (
+@@ -152,7 +152,7 @@ export function createWebTools(search: () => SearchProvider | null): Record<stri
+ 					);
+ 				}
+ 				try {
+-					return await provider.search(query, count ?? 5);
++					return await provider.search(query, count ?? 5, { signal });
+ 				} catch (err) {
+ 					return `web_search failed: ${err instanceof Error ? err.message : String(err)}`;
+ 				}
+diff --git a/src/core/search.ts b/src/core/search.ts
+index 0c58f7d..7528d0f 100644
+--- a/src/core/search.ts
++++ b/src/core/search.ts
+@@ -35,6 +35,7 @@ export const SEARCH_ENGINES = [
+ 	{ id: "exa", label: "Exa", envVar: "EXA_API_KEY" },
+ 	{ id: "firecrawl", label: "Firecrawl", envVar: "FIRECRAWL_API_KEY" },
+ 	{ id: "ollama", label: "Ollama", envVar: "OLLAMA_API_KEY" },
++	{ id: "searxng", label: "SearXNG", envVar: "" }, // keyless, configured by administrator
+ ] as const;
+ 
+ export type SearchEngineId = (typeof SEARCH_ENGINES)[number]["id"];
+@@ -50,12 +51,13 @@ export function isSearchEngineId(value: unknown): value is SearchEngineId {
+  *  errors to clear Error messages); the tool layer catches and reports. */
+ export interface SearchProvider {
+ 	id: SearchEngineId;
+-	search(query: string, count: number): Promise<SearchHit[]>;
++	search(query: string, count: number, options?: { signal?: AbortSignal }): Promise<SearchHit[]>;
+ }
+ 
+ /** Why search is (un)available — the honest status the UI and the tool
+  *  layer explain from. `engine` is the ACTIVE engine when live. */
+ export interface SearchStatus {
++	providers?: { searxng: boolean };
+ 	available: boolean;
+ 	/** The active engine (null when unavailable). */
+ 	engine: SearchEngineId | null;
+diff --git a/src/server/search.ts b/src/server/search.ts
+index a604202..d660233 100644
+--- a/src/server/search.ts
++++ b/src/server/search.ts
+@@ -22,6 +22,7 @@
+ import { SEARCH_ENGINES, type SearchEngineId, type SearchHit, type SearchProvider, type SearchStatus } from "../core/search.ts";
+ import { keyValue } from "./keys.ts";
+ import { effectiveSettings } from "./stores.ts";
++import { searxngConfig, searxngProvider } from "./searxng.ts";
+ 
+ /** The wire-callable shape the adapters close over (tests inject a stub). */
+ type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
+@@ -250,7 +251,10 @@ export function resolveSearchEngineFor(
+ 	pinned: SearchEngineId | undefined,
+ 	/** Per-engine live keys (absent engine = absent property is fine). */
+ 	keys: Partial<Record<SearchEngineId, string | undefined>>,
++	searxngAvailable = false,
+ ): SearchStatus & { key: string | null } {
++	if (pinned === "searxng") return { available: searxngAvailable, engine: searxngAvailable ? "searxng" : null, key: null,
++		reason: searxngAvailable ? "SearXNG: настроен администратором, API-ключ не требуется" : "SearXNG: административная конфигурация недоступна" };
+ 	const pinnedKey = pinned ? keys[pinned] ?? null : null;
+ 	if (pinned) {
+ 		if (!pinnedKey) {
+@@ -264,9 +268,11 @@ export function resolveSearchEngineFor(
+ 		return { available: true, engine: pinned, reason: `search engine: ${pinned} (chosen)`, key: pinnedKey };
+ 	}
+ 	for (const { id } of SEARCH_ENGINES) {
++		if (id === "searxng") continue;
+ 		const key = keys[id] ?? null;
+ 		if (key) return { available: true, engine: id, reason: `search engine: ${id} (auto)`, key };
+ 	}
++	if (searxngAvailable) return { available: true, engine: "searxng", key: null, reason: "SearXNG: настроен администратором, API-ключ не требуется" };
+ 	return {
+ 		available: false,
+ 		engine: null,
+@@ -279,11 +285,14 @@ export function resolveSearchEngineFor(
+  *  settings record's pin + the auth store fresh each call, so a key saved
+  *  mid-session activates on the next check (no restart). */
+ export function searchStatus(): SearchStatus {
++	let config;
++	try { config = searxngConfig(); } catch { config = null; }
+ 	const { available, engine, reason } = resolveSearchEngineFor(
+-		effectiveSettings().agent.search?.engine,
++		searchPreference(),
+ 		engineKeys(),
++		Boolean(config),
+ 	);
+-	return { available, engine, reason };
++	return { available, engine, reason, providers: { searxng: Boolean(config) } };
+ }
+ 
+ /** Search status only — research itself remains available without a key. */
+@@ -295,7 +304,10 @@ export function searchAvailable(): boolean {
+  *  the tool layer (Teacher stream) calls this once per search, so key
+  *  rotations take effect immediately. */
+ export function searchProvider(): SearchProvider | null {
+-	const resolved = resolveSearchEngineFor(effectiveSettings().agent.search?.engine, engineKeys());
++	let config;
++	try { config = searxngConfig(); } catch { config = null; }
++	const resolved = resolveSearchEngineFor(searchPreference(), engineKeys(), Boolean(config));
++	if (resolved.engine === "searxng" && config) return searxngProvider(config);
+ 	if (!resolved.available || !resolved.key) return null;
+ 	switch (resolved.engine) {
+ 		case "tavily":
+@@ -312,3 +324,8 @@ export function searchProvider(): SearchProvider | null {
+ 			return null;
+ 	}
+ }
++
++function searchPreference(): SearchEngineId | undefined {
++	if (process.env.LH_SEARCH_ENGINE === "searxng") return "searxng";
++	return effectiveSettings().agent.search?.engine;
++}
+diff --git a/src/server/searxng.ts b/src/server/searxng.ts
+new file mode 100644
+index 0000000..c4302e9
+--- /dev/null
++++ b/src/server/searxng.ts
+@@ -0,0 +1,112 @@
++import { normalizeBaseUrl } from "../core/settings.ts";
++import type { SearchHit, SearchProvider } from "../core/search.ts";
++
++export interface SearxngConfig {
++	baseUrl: string;
++	timeoutMs: number;
++	language: string;
++	maxResults: number;
++	safeSearch: number;
++}
++
++function integer(value: string | undefined, fallback: number, min: number, max: number, name: string): number {
++	if (value === undefined) return fallback;
++	if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < min || Number(value) > max) {
++		throw new Error(`Некорректный параметр ${name}`);
++	}
++	return Number(value);
++}
++
++export function searxngConfig(env: Record<string, string | undefined> = process.env): SearxngConfig | null {
++	if (env.SEARXNG_BASE_URL === undefined) return null;
++	const baseUrl = normalizeBaseUrl(env.SEARXNG_BASE_URL);
++	if (!baseUrl) throw new Error("Некорректный SEARXNG_BASE_URL");
++	const language = env.SEARXNG_LANGUAGE ?? "ru-RU";
++	if (!/^[a-z]{2,3}(?:-[a-zA-Z]{2,4})?$/.test(language) && language !== "all") throw new Error("Некорректный SEARXNG_LANGUAGE");
++	return {
++		baseUrl, language,
++		timeoutMs: integer(env.SEARXNG_TIMEOUT_MS, 15000, 1, 120000, "SEARXNG_TIMEOUT_MS"),
++		maxResults: integer(env.SEARXNG_MAX_RESULTS, 10, 1, 100, "SEARXNG_MAX_RESULTS"),
++		safeSearch: integer(env.SEARXNG_SAFESEARCH, 1, 0, 2, "SEARXNG_SAFESEARCH"),
++	};
++}
++
++const MAX_BYTES = 2 * 1024 * 1024;
++async function boundedJson(response: Response): Promise<unknown> {
++	if (!response.body) throw new Error("SearXNG: пустой ответ");
++	const reader = response.body.getReader();
++	const chunks: Uint8Array[] = [];
++	let size = 0;
++	try {
++		for (;;) {
++			const { value, done } = await reader.read();
++			if (done) break;
++			size += value.byteLength;
++			if (size > MAX_BYTES) throw new Error("SearXNG: ответ превышает 2 МиБ");
++			chunks.push(value);
++		}
++	} catch (error) {
++		await reader.cancel().catch(() => {});
++		throw error;
++	} finally { reader.releaseLock(); }
++	try { return JSON.parse(Buffer.concat(chunks).toString("utf8")); }
++	catch { throw new Error("SearXNG: некорректный JSON"); }
++}
++
++export function normalizeSearxngResults(body: unknown, count: number): SearchHit[] {
++	if (!body || typeof body !== "object" || !Array.isArray((body as { results?: unknown }).results)) {
++		throw new Error("SearXNG: некорректная структура ответа");
++	}
++	const hits: SearchHit[] = [];
++	const seen = new Set<string>();
++	for (const row of (body as { results: unknown[] }).results) {
++		if (hits.length >= count) break;
++		if (!row || typeof row !== "object") continue;
++		const result = row as Record<string, unknown>;
++		if (typeof result.url !== "string" || result.url.length > 8192) continue;
++		let url: URL;
++		try { url = new URL(result.url); } catch { continue; }
++		if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) continue;
++		url.hash = "";
++		const canonical = url.toString();
++		if (seen.has(canonical)) continue;
++		seen.add(canonical);
++		hits.push({
++			url: canonical,
++			title: typeof result.title === "string" && result.title.trim() ? result.title.trim().slice(0, 500) : canonical,
++			snippet: typeof result.content === "string" ? result.content.replace(/\s+/g, " ").trim().slice(0, 500) : "",
++		});
++	}
++	return hits;
++}
++
++/** Administrative endpoint only. Never use this adapter for model-selected URLs. */
++export function searxngProvider(config: SearxngConfig, fetchFn: typeof fetch = fetch): SearchProvider {
++	return {
++		id: "searxng",
++		async search(query, count, options) {
++			if (!query.trim() || query.length > 4096) throw new Error("SearXNG: запрос должен содержать от 1 до 4096 символов");
++			if (!Number.isSafeInteger(count) || count < 1) throw new Error("SearXNG: некорректное число результатов");
++			const url = new URL(`${config.baseUrl}/search`);
++			url.search = new URLSearchParams({ q: query, format: "json", language: config.language, safesearch: String(config.safeSearch) }).toString();
++			const timeout = AbortSignal.timeout(config.timeoutMs);
++			const signal = options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
++			try {
++				signal.throwIfAborted();
++				const response = await fetchFn(url, { signal, redirect: "error", headers: { accept: "application/json" }, cache: "no-store" });
++				if (!response.ok) {
++					await response.body?.cancel().catch(() => {});
++					if (response.status === 403) throw new Error("SearXNG: доступ запрещён; проверьте включение JSON API");
++					if (response.status === 429) throw new Error("SearXNG: превышен лимит запросов");
++					throw new Error(`SearXNG: HTTP ${response.status}`);
++				}
++				return normalizeSearxngResults(await boundedJson(response), Math.min(count, config.maxResults));
++			} catch (error) {
++				if (options?.signal?.aborted) throw new Error("SearXNG: запрос отменён");
++				if (timeout.aborted) throw new Error("SearXNG: превышено время ожидания");
++				if (error instanceof Error && error.message.startsWith("SearXNG:")) throw error;
++				throw new Error("SearXNG: сервер недоступен или перенаправление запрещено");
++			}
++		},
++	};
++}
+diff --git a/tests/search-expansion-integration.test.ts b/tests/search-expansion-integration.test.ts
+index 109144f..12c774e 100644
+--- a/tests/search-expansion-integration.test.ts
++++ b/tests/search-expansion-integration.test.ts
+@@ -3,7 +3,8 @@ import fs from "node:fs";
+ import os from "node:os";
+ import path from "node:path";
+ import { after, beforeEach, it } from "node:test";
+-import { SEARCH_ENGINES, type SearchEngineId } from "../src/core/search.ts";
++import { SEARCH_ENGINES as ALL_SEARCH_ENGINES, type SearchEngineId } from "../src/core/search.ts";
++const SEARCH_ENGINES = ALL_SEARCH_ENGINES.filter(engine => engine.id !== "searxng");
+ 
+ // Real settings/auth composition with fake keys and an injected transport only.
+ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lh-search-expansion-"));
+diff --git a/tests/search.test.ts b/tests/search.test.ts
+index 301904f..6c1dcf0 100644
+--- a/tests/search.test.ts
++++ b/tests/search.test.ts
+@@ -12,7 +12,8 @@
+ import assert from "node:assert/strict";
+ import { describe, it } from "node:test";
+ import { resolveSearchEngineFor, tavilyProvider, braveProvider, exaProvider, firecrawlProvider, ollamaProvider } from "../src/server/search.ts";
+-import { SEARCH_ENGINES, isSearchEngineId, type SearchEngineId } from "../src/core/search.ts";
++import { SEARCH_ENGINES as ALL_SEARCH_ENGINES, isSearchEngineId, type SearchEngineId } from "../src/core/search.ts";
++const SEARCH_ENGINES = ALL_SEARCH_ENGINES.filter(engine => engine.id !== "searxng");
+ 
+ describe("resolveSearchEngineFor (the auto-detect decision)", () => {
+ 	it("no keys: honestly unavailable, no default", () => {
+diff --git a/tests/searxng.test.ts b/tests/searxng.test.ts
+new file mode 100644
+index 0000000..2a85899
+--- /dev/null
++++ b/tests/searxng.test.ts
+@@ -0,0 +1,70 @@
++import { test } from "node:test";
++import assert from "node:assert/strict";
++import http from "node:http";
++import { searxngConfig, searxngProvider, normalizeSearxngResults } from "../src/server/searxng.ts";
++import { resolveSearchEngineFor } from "../src/server/search.ts";
++
++test("SearXNG validates administrative config without requiring a key", () => {
++	assert.equal(searxngConfig({}), null);
++	assert.equal(searxngConfig({ SEARXNG_BASE_URL: "http://127.0.0.1:8080/" })?.baseUrl, "http://127.0.0.1:8080");
++	for (const value of ["file:///tmp/x", "https://user:pass@example.org", "https://example.org?q=x", ""]) {
++		assert.throws(() => searxngConfig({ SEARXNG_BASE_URL: value }));
++	}
++	for (const value of ["-1", "1.5", "NaN", "9007199254740992"]) assert.throws(() => searxngConfig({ SEARXNG_BASE_URL: "http://localhost", SEARXNG_TIMEOUT_MS: value }));
++	assert.throws(() => searxngConfig({ SEARXNG_BASE_URL: "http://localhost", SEARXNG_SAFESEARCH: "3" }));
++});
++
++test("SearXNG normalizes bounded hits without invented metadata, removes duplicate canonical URLs", () => {
++	const hits = normalizeSearxngResults({ results: [
++		{ url: "https://example.org/x#one", title: " Первый ", content: "текст\n страницы", engine: "test" },
++		{ url: "https://example.org/x#two" }, { url: "javascript:alert(1)" },
++		{ url: "https://example.net", content: "a".repeat(900) },
++	], unresponsive_engines: [["test", "timeout"]] }, 10);
++	assert.equal(hits.length, 2);
++	assert.deepEqual(hits[0], { title: "Первый", url: "https://example.org/x", snippet: "текст страницы" });
++	assert.equal(hits[1]!.snippet.length, 500);
++	assert.deepEqual(normalizeSearxngResults({ results: [] }, 10), []);
++	assert.throws(() => normalizeSearxngResults({}, 10));
++});
++
++test("keyless search selection preserves keyed precedence and never falls back from an explicit missing backend", () => {
++	assert.equal(resolveSearchEngineFor("searxng", { tavily: "fake" }, true).engine, "searxng");
++	assert.equal(resolveSearchEngineFor("searxng", { tavily: "fake" }, false).available, false);
++	assert.equal(resolveSearchEngineFor(undefined, { tavily: "fake" }, true).engine, "tavily");
++	assert.equal(resolveSearchEngineFor(undefined, {}, true).engine, "searxng");
++	assert.equal(resolveSearchEngineFor("brave", {}, true).available, false);
++});
++
++test("SearXNG real fake server: Unicode query, keyless request, errors, byte bound, redirects and cancellation", async t => {
++	let mode = "ok";
++	const server = http.createServer((request, response) => {
++		if (mode === "hang") return;
++		if (mode === "redirect") { response.writeHead(302, { location: "/not-allowed" }); response.end(); return; }
++		if (/^\d+$/.test(mode)) { response.writeHead(Number(mode)); response.end("secret-provider-error"); return; }
++		if (mode === "invalid") { response.end("secret-invalid-json"); return; }
++		if (mode === "large") { response.end("x".repeat(2 * 1024 * 1024 + 1)); return; }
++		const url = new URL(request.url!, "http://localhost");
++		assert.equal(url.pathname, "/base/search");
++		assert.equal(url.searchParams.get("q"), "русский & Unicode + запрос");
++		assert.equal(url.searchParams.get("format"), "json");
++		assert.equal(url.searchParams.get("safesearch"), "1");
++		assert.equal(request.headers.authorization, undefined);
++		response.end(JSON.stringify({ results: [{ url: "https://example.org", title: "Тест" }] }));
++	});
++	await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
++	t.after(() => { server.closeAllConnections(); server.close(); });
++	const address = server.address() as { port: number };
++	const config = searxngConfig({ SEARXNG_BASE_URL: `http://127.0.0.1:${address.port}/base` })!;
++	const provider = searxngProvider(config);
++	assert.equal((await provider.search("русский & Unicode + запрос", 5)).length, 1);
++	for (const scenario of ["403", "429", "503", "invalid", "large", "redirect"]) {
++		mode = scenario;
++		await assert.rejects(provider.search("query", 5), error => error instanceof Error && !error.message.includes("secret"));
++	}
++	mode = "hang";
++	await assert.rejects(searxngProvider({ ...config, timeoutMs: 20 }).search("query", 5), /время ожидания/);
++	const controller = new AbortController();
++	const pending = provider.search("query", 5, { signal: controller.signal });
++	controller.abort();
++	await assert.rejects(pending, /отменён/);
++});

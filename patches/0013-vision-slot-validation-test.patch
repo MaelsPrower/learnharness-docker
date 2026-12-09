@@ -1,0 +1,13 @@
+diff --git a/tests/openrouter-free-models.test.ts b/tests/openrouter-free-models.test.ts
+index 59eb9ee..0f23d58 100644
+--- a/tests/openrouter-free-models.test.ts
++++ b/tests/openrouter-free-models.test.ts
+@@ -28,7 +28,7 @@ describe("bundled OpenRouter free catalog (offline, no live discovery)", { concu
+ 				const model = { provider: "openrouter", id };
+ 				assert.deepEqual(validateChatSettings({ model }), { ok: true });
+ 				assert.deepEqual(validateModelsSettings({ strong: { model }, cheap: { model } }), { ok: true });
+-				assert.equal(validateModelsSettings({ vision: { model } }).ok, true, "server catalog validation stays provider/model based; vision filtering belongs to the picker");
++				assert.equal(validateModelsSettings({ vision: { model } }).ok, input.includes("image"), "server and picker both require actual image capability for Vision");
+ 				assert.equal(catalog.models.filter((m) => m.input.includes("image")).some((m) => m.provider === "openrouter" && m.id === id), input.includes("image"));
+ 				const engine = piEngineForSpec(model);
+ 				assert.equal(engine.model, piModels().getModel("openrouter", id));

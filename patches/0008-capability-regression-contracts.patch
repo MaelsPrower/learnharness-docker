@@ -1,0 +1,75 @@
+diff --git a/tests/plugin-submission-native.test.ts b/tests/plugin-submission-native.test.ts
+index ddc1e56..9817856 100644
+--- a/tests/plugin-submission-native.test.ts
++++ b/tests/plugin-submission-native.test.ts
+@@ -261,10 +261,14 @@ test("steer HTTP route distinguishes stale replacements from the ordinary settle
+ 	}
+ });
+ 
+-test("custom endpoint admission uses the existing effective-engine forced image policy, not sparse catalog input flags", async () => {
++test("custom endpoint submission requires actual image capability and recovers after explicit capability publication", async () => {
+ 	const entry = createProvider({ id: provider, models: [textModel], auth: { apiKey: { name: "fixture", resolve: async () => ({ auth: {} }) } }, api: { stream, streamSimple: stream } });
+ 	configureProviderSource({ isCustom: id => id === provider, sync: models => models.setProvider(entry) });
+ 	const engine = piEngineForSpec({ provider, id: "text" });
+-	assert(engine.model.input.includes("image"));
+-	assert.deepEqual(dimensions((await prepareSubmissionImages([image()], engine))![0]!), [2, 1]);
++	assert.equal(engine.model.input.includes("image"), false);
++	await assert.rejects(prepareSubmissionImages([image()], engine));
++	const imageEntry = createProvider({ id: provider, models: [{ ...textModel, input: ["text", "image"] }], auth: { apiKey: { name: "fixture", resolve: async () => ({ auth: {} }) } }, api: { stream, streamSimple: stream } });
++	configureProviderSource({ isCustom: id => id === provider, sync: models => models.setProvider(imageEntry) });
++	const compatible = piEngineForSpec({ provider, id: "text" });
++	assert.deepEqual(dimensions((await prepareSubmissionImages([image()], compatible))![0]!), [2, 1]);
+ });
+diff --git a/tests/provider-neutral-agents.test.ts b/tests/provider-neutral-agents.test.ts
+index a77cf7c..271c802 100644
+--- a/tests/provider-neutral-agents.test.ts
++++ b/tests/provider-neutral-agents.test.ts
+@@ -201,6 +201,13 @@ describe("provider-neutral raw agent loops", { concurrency: false }, () => {
+ 					const requests: RecordedRequest[] = [];
+ 					globalThis.fetch = closedFetch(transport, loop, requests);
+ 					const run = await runLoop(loop, engine);
++					if (!engine.model.input.includes("image")) {
++						const failure = "svg" in run.result ? run.result.notes : run.result.brief;
++						assert.match(failure ?? "", /не поддерживает изображения/);
++						assert.ok(requests.length > 0 && requests.length < 3, "refuse the image-bearing request before provider dispatch");
++						assert.ok(requests.every(request => !JSON.stringify(request.body).includes("data:image/")));
++						return;
++					}
+ 					assertSuccess(loop, run);
+ 					assert.equal(requests.length, 3);
+ 					for (const [round, request] of requests.entries()) {
+diff --git a/tests/research-settings.test.tsx b/tests/research-settings.test.tsx
+index 4dc7d41..44a587c 100644
+--- a/tests/research-settings.test.tsx
++++ b/tests/research-settings.test.tsx
+@@ -73,14 +73,14 @@ it("keyless settings keep Research interactive while search-engine setup retains
+ });
+ 
+ for (const { id, label, envVar } of SEARCH_ENGINES) {
+-it(`a ${label}-only key enables the engine menu and selecting ${label} saves the pin`, async () => {
++it(`${label} availability enables the engine menu; SearXNG is keyless`, async () => {
+ 	const dom = parseHTML("<html><body><div id='root'></div></body></html>");
+ 	Object.assign(dom.window, { innerWidth: 1280, innerHeight: 800 });
+ 	const globals = globalThis as Record<string, unknown>;
+ 	const previous = new Map<string, PropertyDescriptor | undefined>();
+ 	const bodies: Record<string, unknown> = {
+-		"/api/search": { available: true, engine: id, reason: `search engine: ${id} (auto)` },
+-		"/api/keys": { keys: [{ id: envVar, present: true }] },
++		"/api/search": { available: true, engine: id, reason: `search engine: ${id} (auto)`, providers: { searxng: id === "searxng" } },
++		"/api/keys": { keys: id === "searxng" ? [] : [{ id: envVar, present: true }] },
+ 		"/api/models": { models: [], slots: { strong: null, cheap: null, vision: null } },
+ 		"/api/settings/prompts": { prober: [], teacher: [], practice: [] },
+ 	};
+diff --git a/tests/settings.test.ts b/tests/settings.test.ts
+index bcef638..73e9421 100644
+--- a/tests/settings.test.ts
++++ b/tests/settings.test.ts
+@@ -20,7 +20,7 @@ import {
+ describe("FACTORY_SETTINGS (the compiled factory layer)", () => {
+ 	it("pins the owner-decided defaults", () => {
+ 		assert.equal(CURRENT_SETTINGS_VERSION, 1);
+-		assert.deepEqual(FACTORY_SETTINGS.general, { autoUpdate: true });
++		assert.deepEqual(FACTORY_SETTINGS.general, { autoUpdate: true, learningLanguage: "ru" });
+ 		assert.deepEqual(FACTORY_SETTINGS.agent, { workerRequestConcurrency: 8 });
+ 		// wave 7 collapse: the master switch ONLY + the extraction-UX
+ 		// redesign's chunk budget (2026-09-24); doubled to 8192 with the

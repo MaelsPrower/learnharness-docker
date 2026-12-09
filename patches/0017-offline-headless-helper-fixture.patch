@@ -1,0 +1,34 @@
+diff --git a/tests/headless-helper-lifecycle.test.ts b/tests/headless-helper-lifecycle.test.ts
+index a1249fb..a76db4f 100644
+--- a/tests/headless-helper-lifecycle.test.ts
++++ b/tests/headless-helper-lifecycle.test.ts
+@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
+ import childProcess from "node:child_process";
+ import { EventEmitter } from "node:events";
+ import { syncBuiltinESMExports } from "node:module";
++import { tmpdir } from "node:os";
++import path from "node:path";
+ import { setImmediate } from "node:timers/promises";
+ import { it, mock } from "node:test";
+ import puppeteer, { type Browser } from "puppeteer-core";
+@@ -16,6 +18,11 @@ function deferred() {
+ /** Production entry point, with only process/CDP transport mocked. No process,
+  * browser, DNS lookup or socket is actually opened by this fixture. */
+ function lifecycleFixture() {
++	// Process/CDP are mocked below; resolving Electron must also stay offline.
++	// Electron 44 otherwise downloads its binary when first required, before
++	// our spawn mock can own the helper. No executable is opened at this path.
++	const originalElectronDist = process.env.ELECTRON_OVERRIDE_DIST_PATH;
++	process.env.ELECTRON_OVERRIDE_DIST_PATH = path.join(tmpdir(), "lh-mocked-electron");
+ 	const killed: number[] = [];
+ 	const spawned = deferred(), heldLoad = deferred(), releaseLoad = deferred();
+ 	let pauseHandshake = false, connections = 0;
+@@ -76,6 +83,8 @@ function lifecycleFixture() {
+ 			// this fixture's module-global helper, or start a real process.
+ 			for (const helper of helpers) { helper.owner.alive = false; helper.proc.exitCode = 0; }
+ 			mock.restoreAll(); syncBuiltinESMExports();
++			if (originalElectronDist === undefined) delete process.env.ELECTRON_OVERRIDE_DIST_PATH;
++			else process.env.ELECTRON_OVERRIDE_DIST_PATH = originalElectronDist;
+ 		},
+ 	};
+ }

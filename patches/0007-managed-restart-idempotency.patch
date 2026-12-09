@@ -1,0 +1,41 @@
+diff --git a/src/server/managed-config.ts b/src/server/managed-config.ts
+index 91ff0c4..38be3d3 100644
+--- a/src/server/managed-config.ts
++++ b/src/server/managed-config.ts
+@@ -65,6 +65,7 @@ export async function initializeManagedConfiguration(): Promise<void> {
+ 		const found = await discoverModels(config.baseUrl, config.authMode === "apiKey" ? auth.key : undefined);
+ 		if (!found.ok && (found.fatal || found.status === 401 || found.status === 403)) throw new Error("Каталог моделей отклонил запрос; проверьте адрес и ключ");
+ 		const models = mergeManualModels(found.ok ? found.models : old?.baseUrl === config.baseUrl ? old.models ?? [] : [], ids);
++		if (models.length > 10000) throw new Error("Каталог моделей превышает 10000 записей");
+ 		if (config.vision && !models.find(model => model.id === config.vision)?.image) throw new Error("Vision-модель не объявляет поддержку изображений");
+ 		const now = readManagedRecord();
+ 		const currentAuth = customAuthState(config.authMode === "apiKey");
+@@ -84,12 +85,15 @@ export async function initializeManagedConfiguration(): Promise<void> {
+ 		const agent = now.agent as Record<string, unknown> | undefined;
+ 		const roles = { ...(object(agent?.models) ? agent.models : {}) };
+ 		for (const role of ["researcher", "demoBuilder", "extractor", "auditor", "visualMaker", "pdfReader", "sideQuestion"]) delete roles[role];
++		const nextAgent = { ...agent, fileAccess: { restricted: true, folders: files.folders }, workerRequestConcurrency: config.workerConcurrency } as Record<string, unknown>;
++		if (Object.keys(roles).length) nextAgent.models = roles;
++		else delete nextAgent.models;
+ 		const oldRaw = object(now.customProvider) ? now.customProvider : {};
+ 		const rawOverrides = old?.baseUrl === config.baseUrl && object(oldRaw.overrides) ? oldRaw.overrides : {};
+ 		const mergedOverrides = { ...rawOverrides };
+ 		for (const [id, pin] of Object.entries(overrides)) mergedOverrides[id] = { ...(object(rawOverrides[id]) ? rawOverrides[id] : {}), ...pin };
+ 		const next = { ...now, version: 1, customProvider: { ...oldRaw, ...cp, overrides: mergedOverrides }, models: nextModels,
+-			agent: { ...agent, models: roles, fileAccess: { restricted: true, folders: files.folders }, workerRequestConcurrency: config.workerConcurrency },
++			agent: nextAgent,
+ 			compaction: { ...(now.compaction as object ?? {}), thresholdTokens: config.compactionThreshold } };
+ 		if (!sanitizeUserSettings(next)?.models?.strong?.model) throw new Error("Не удалось проверить настройки моделей");
+ 		if (JSON.stringify(now) !== JSON.stringify(next) || !bindingValid) {
+diff --git a/tests/managed-config.test.ts b/tests/managed-config.test.ts
+index 84295b0..73ea586 100644
+--- a/tests/managed-config.test.ts
++++ b/tests/managed-config.test.ts
+@@ -57,6 +57,7 @@ test("managed bootstrap uses real credential binding, preserves records, rotates
+ 	assert.deepEqual(record.future, { keep: true });
+ 	assert.equal(record.appearance.futureStyle, "keep");
+ 	assert.equal(record.agent.unknown, "keep");
++	assert.equal(record.agent.models, undefined, "do not reintroduce an empty role map removed by upstream sanitization");
+ 	assert.ok(customBindingMatches(record.customProvider, readCustomAuth().binding));
+ 	assert.ok(!fs.readFileSync(process.env.LH_AUTH_FILE!, "utf8").includes("synthetic-key-one"));
+ 	assert.equal(fileAccessPolicy().restricted, true);
